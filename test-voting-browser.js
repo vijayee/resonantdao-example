@@ -544,6 +544,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   let frank = null;
   let gina = null;
   let harry = null;
+  let iris = null;
   try {
   const aliceName = 'alice_e2e_' + Math.floor(Math.random() * 10000);
   const bobName = 'bob_e2e_' + Math.floor(Math.random() * 10000);
@@ -660,6 +661,16 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   console.log('Closing round 1 through the spine (audit → reckon → publish)');
   // Each spine step navigates to /round itself; the round's stage selects the
   // always-present wizard's flow and the stage chip flip is the assertion.
+  // The $RES seat capture (slice #6i): alice's balance before the spine — the
+  // C_11 fairness-audit credit (and the C_20/C_21 beside it) is tally-only, so
+  // the balance must stand EXACTLY here after the spine runs (the J-E invariant's
+  // browser seat).
+  await nav(alice.page, '/account');
+  await alice.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const aliceResBeforeSpine = Number(((await alice.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (Number.isNaN(aliceResBeforeSpine)) {
+    throw new Error(`alice's pre-spine $RES balance never rendered a parsable number`);
+  }
   await runRoundSpineStep(alice, 'audit', 'phase-4a e2e audit note: fair against v1', 'fair', 'Audited');
   await runRoundSpineStep(alice, 'reckon', 'phase-4a e2e reckon note: records settled', null, 'Reckoned');
   // Publish submits the round's settlement directly (no entry button) and
@@ -668,31 +679,45 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   // post-publish aggregation asserts below keep their own waits).
   await runRoundSpineStep(alice, 'publish', null, null, 'Open');
 
-  // --- The spine's tally credits (slice #6c) ---
-  // alice drove the spine (audit → reckon → publish), so the C_20/C_21
-  // credits land on HER tallies: match 1 × the unset-alpha default (1) each
-  // — EXACT chip text, element-scoped. (The container textContent would run
+  // --- The spine's tally credits (slice #6c) + the fairness-audit credit (slice #6i) ---
+  // alice drove the spine (audit → reckon → publish), so the C_20/C_21/C_11
+  // credits land on HER tallies: match 1 × the unset-alpha default (1) each —
+  // EXACT chip text, element-scoped. (The container textContent would run
   // across span boundaries — the artifact the C_19 pin's note records — and
-  // presence alone would miss a units-scale regression, so compare the chip.)
-  console.log('The spine pays its tallies: alice C_20 + C_21');
+  // presence alone would miss a units-scale regression, so compare the chips.)
+  // C_11 is the AUDIT step's credit: it fires at the audit op itself, one
+  // handler over from the C_20 block's shape (no harm term on spine ops).
+  console.log('The spine pays its tallies: alice C_11 + C_20 + C_21');
   await nav(alice.page, '/account');
+  const c11Chip = alice.page.locator('#dim-tallies .tally:has-text("C_11")');
   const c20Chip = alice.page.locator('#dim-tallies .tally:has-text("C_20")');
   const c21Chip = alice.page.locator('#dim-tallies .tally:has-text("C_21")');
   let spineTalliesSeen = false;
   for (let attempt = 0; !spineTalliesSeen && attempt < 15; attempt++) {
-    spineTalliesSeen = (await c20Chip.count()) > 0 && (await c21Chip.count()) > 0;
+    spineTalliesSeen = (await c20Chip.count()) > 0 && (await c21Chip.count()) > 0 && (await c11Chip.count()) > 0;
     if (!spineTalliesSeen) await alice.page.waitForTimeout(1000);
   }
-  if (!spineTalliesSeen) throw new Error(`alice's C_20/C_21 tally chips missing from #dim-tallies after the spine`);
+  if (!spineTalliesSeen) throw new Error(`alice's C_11/C_20/C_21 tally chips missing from #dim-tallies after the spine`);
+  const c11Tally = (await c11Chip.textContent()).trim();
   const c20Tally = (await c20Chip.textContent()).trim();
   const c21Tally = (await c21Chip.textContent()).trim();
-  console.log('SPINE TALLIES:', c20Tally, '|', c21Tally);
+  console.log('SPINE TALLIES:', c11Tally, '|', c20Tally, '|', c21Tally);
+  if (c11Tally !== 'C_11 Weighing — 1') {
+    throw new Error(`alice's C_11 tally should read 'C_11 Weighing — 1' (the audit credit: match 1 x the unset alpha default 1), got '${c11Tally}'`);
+  }
   if (c20Tally !== 'C_20 Reckoning — 1') {
     throw new Error(`alice's C_20 tally should read 'C_20 Reckoning — 1' (match 1 x the unset alpha default 1), got '${c20Tally}'`);
   }
   if (c21Tally !== 'C_21 Integrating — 1') {
     throw new Error(`alice's C_21 tally should read 'C_21 Integrating — 1' (match 1 x the unset alpha default 1), got '${c21Tally}'`);
   }
+  // $RES INVARIANT (C_11): the balance stands exactly where the pre-spine
+  // capture left it — the embedded credit writes tallies, never money.
+  const aliceResAfterSpine = Number(((await alice.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (aliceResAfterSpine !== aliceResBeforeSpine) {
+    throw new Error(`alice's balance moved across the spine (before ${aliceResBeforeSpine}, after ${aliceResAfterSpine}) — the embedded credits must be tally-only`);
+  }
+  console.log('SPINE RES INVARIANT: the C_11/C_20/C_21 credits moved no $RES');
 
   // --- Quadratic voting (base-only funding since phase 2) ---
   // Without salient dims a quadratic proposal grants the base balance (3), so
@@ -831,178 +856,317 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     throw new Error(`bob's C_19 tally should read 'C_19 Celebrating — 1' (match 1 x the unset alpha default 1), got '${claimTally}'`);
   }
 
-  // --- Orientation arc (slice #6d, C_17) ---
-  // alice declares herself bob's guide on /custodians (the once-register
-  // screens the candidates), the declare ALONE pays nothing (alice's C_17
-  // chip stays absent — the attendance-only assert), and the guide's C_17
-  // credit rides the star's FIRST proven work. A verification pair is
-  // one-shot and every pair in the base cast is consumed by the flows above,
-  // so the arc registers TWO fresh members (eve, frank): bob's picker offers
-  // exactly them, he submits a Recording claim naming each, THEN alice
-  // declares (post-declare, pre-verify), eve's completing check credits the
-  // guide (chip 'C_17 Meaning — 1', EXACT), and frank's completing check adds
-  // nothing (the first-proven stamp holds — frank's mirror no longer rides
-  // the guide's name, and even a raced re-carry dies at the once-register).
-  console.log('Orientation: alice declares bob’s guide; the credit rides his first proven work');
+  // --- Orientation arc (slice #6d, C_17) + the first-crossing credits (slice #6i, C_0) ---
+  // The shared first-proven register (the C_0 slice's ONE stamp at the verify
+  // handler's tally block) changed the arc's premise: the register stamps on a
+  // member's FIRST completed verify step — every submitter's first proven
+  // work, its C_0 credit beside the C_17 hook — so the oriented star must
+  // arrive with NO prior proven work. bob's own first proven work predates
+  // this arc (his Recording cycle above), so the C_17 credit window moves to a
+  // FRESH star. The arc registers five members: eve and frank (bob's
+  // teaching-fixture verifiers AND the star's first claim's corroborators),
+  // iris (the star — a fresh member whose FIRST contribution gets verified in
+  // this arc), and gina + harry (her second claim's corroborators, then the
+  // exposure section's corroborating pool below — their pairs with ALICE stay
+  // unconsumed). bob's claims A/B ride alongside as the teaching arc's
+  // fixtures (claim A settles for the tie pick's accepted screen; claim B
+  // stays unsettled for its negative); the machine's shared register holds, so
+  // bob's own claims rightly ride no guide and pay no C_17.
+  console.log('Orientation: alice declares iris’s guide; the credits ride her first proven work');
   const eveName = 'eve_e2e_' + Math.floor(Math.random() * 10000);
   const frankName = 'frank_e2e_' + Math.floor(Math.random() * 10000);
+  const irisName = 'iris_e2e_' + Math.floor(Math.random() * 10000);
   eve = await runUser(eveName);
   console.log('Fifth page registered:', eveName);
   frank = await runUser(frankName);
   console.log('Sixth page registered:', frankName);
+  iris = await runUser(irisName);
+  console.log('Seventh page registered:', irisName);
+  const ginaName = 'gina_e2e_' + Math.floor(Math.random() * 10000);
+  const harryName = 'harry_e2e_' + Math.floor(Math.random() * 10000);
+  gina = await runUser(ginaName);
+  console.log('Eighth page registered:', ginaName);
+  harry = await runUser(harryName);
+  console.log('Ninth page registered:', harryName);
 
-  // The star's two claims, each named to a fresh verifier, BOTH submitted
-  // before the declare so the credit's window is provably post-orientation.
-  // submitContribution leaves bob ON each claim's lifecycle page — capture
-  // each page's settle-flow locator there (the settling turn's mount is the
-  // verify round-trip's proof, the established mechanic).
+  // bob's fixture claims (the teaching arc's screens), each named to a fresh
+  // verifier and verified PLAINLY: eve's check on claim A, then her settle
+  // round-trip proves the verify landed; frank's check on claim B leaves it
+  // unsettled (the tied-record screen's negative leg). The machine's C_0
+  // stamp is bob's OWN first completed verify step (his Recording cycle) —
+  // these claims carry no guide and pay no C_17, exactly as the shared
+  // register rules.
   const claimASummary = 'Oriented e2e demo A ' + Math.floor(Math.random() * 10000);
   const claimAId = await submitContribution(bob, '2', claimASummary, [eveName]);
   const settleFlowA = bob.page.locator('.wizard-flow[data-flow-id="settle"]');
   const claimBSummary = 'Oriented e2e demo B ' + Math.floor(Math.random() * 10000);
   const claimBId = await submitContribution(bob, '2', claimBSummary, [frankName]);
-  const settleFlowB = bob.page.locator('.wizard-flow[data-flow-id="settle"]');
+  // bob parks on claim A's lifecycle page (the parking mechanic every
+  // runWizardCycle rides): the settle flow mounts only on the claim being
+  // VIEWED, so the verify round-trip's proof below needs bob standing on
+  // claim A — not claim B, where submitContribution just left him.
+  await openContribution(bob, claimASummary);
+
+  let fixtureAVerified = false;
+  for (let attempt = 0; !fixtureAVerified && attempt < 15; attempt++) {
+    await runContributionFlow(eve, claimASummary, 'verify', { choiceValue: 'yes', textValue: 'the fixture record checks out' });
+    fixtureAVerified = await settleFlowA
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!fixtureAVerified) await eve.page.waitForTimeout(1000);
+  }
+  if (!fixtureAVerified) {
+    const statusBar = await eve.page.locator('#status').textContent();
+    throw new Error(`bob's fixture claim A never verified. Status bar: ${statusBar || '(empty)'}`);
+  }
+  let fixtureASettled = false;
+  for (let attempt = 0; !fixtureASettled && attempt < 15; attempt++) {
+    await openContribution(bob, claimASummary);
+    await completeFlow(bob.page, 'settle', { textValue: 'accepting the fixture record' });
+    fixtureASettled = await bob.page
+      .locator('.lc-pill--accepted')
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!fixtureASettled) await bob.page.waitForTimeout(1000);
+  }
+  if (!fixtureASettled) {
+    const statusBar = await bob.page.locator('#status').textContent();
+    throw new Error(`bob's fixture claim A never settled. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('TEACHING FIXTURES: bob’s claim A accepted, claim B pending');
+  await openContribution(bob, claimBSummary);
+  let fixtureBVerified = false;
+  for (let attempt = 0; !fixtureBVerified && attempt < 15; attempt++) {
+    await runContributionFlow(frank, claimBSummary, 'verify', { choiceValue: 'yes', textValue: 'the fixture record checks out too' });
+    fixtureBVerified = (await bob.page.locator('.wizard-flow[data-flow-id="settle"]').count()) > 0;
+    if (!fixtureBVerified) await frank.page.waitForTimeout(1000);
+  }
+  if (!fixtureBVerified) {
+    const statusBar = await frank.page.locator('#status').textContent();
+    throw new Error(`bob's fixture claim B never verified. Status bar: ${statusBar || '(empty)'}`);
+  }
+
+  // The star's two corroboration claims (C_15 — the classification dim pays
+  // no bounty, so iris's $RES stands EXACTLY at zero through the whole arc:
+  // the crispest $RES seat for the C_0 invariant pin), BOTH submitted before
+  // the declare so the credits' window is provably post-orientation.
+  // submitContribution leaves iris ON each claim's lifecycle page — capture
+  // each page's settle-flow locator there (the settling turn's mount is the
+  // verify round-trip's proof, the established mechanic).
+  const creditISummary = 'Crossing e2e demo I ' + Math.floor(Math.random() * 10000);
+  await submitContribution(iris, '15', creditISummary, [eveName, frankName]);
+  const settleFlowI = iris.page.locator('.wizard-flow[data-flow-id="settle"]');
+  const creditIISummary = 'Crossing e2e demo II ' + Math.floor(Math.random() * 10000);
+  await submitContribution(iris, '15', creditIISummary, [ginaName, harryName]);
+  const settleFlowII = iris.page.locator('.wizard-flow[data-flow-id="settle"]');
+
+  // The star's $RES seat: zero, parsed once here — the credit events below
+  // must leave it standing.
+  await nav(iris.page, '/account');
+  await iris.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const irisRes = Number(((await iris.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (irisRes !== 0) {
+    throw new Error(`iris's corroboration claims should have moved no $RES before any credit event (got '${irisRes}')`);
+  }
 
   // The declare: alice's /custodians Orientation panel drives its mini flow
   // (members pick count 1 — the candidates are the members minus self minus
-  // the already-oriented, so bob is offered) → review → submit.
+  // the already-oriented, so iris is offered) → review → submit.
   await nav(alice.page, '/custodians');
   const orientationFlow = alice.page.locator('.wizard-flow[data-flow-id="orientation"]');
   await orientationFlow.waitFor({ state: 'visible', timeout: 10000 });
   // The candidates are checkboxes (inputs carry no text): screen by the
-  // checkbox VALUES — bob offered, and the once-register screens everyone
+  // checkbox VALUES — iris offered, and the once-register screens everyone
   // already oriented.
-  const bobCandidate = orientationFlow.locator(`.wizard-member[value="${bobName}"]`);
-  let bobOffered = false;
-  for (let attempt = 0; !bobOffered && attempt < 10; attempt++) {
-    bobOffered = (await bobCandidate.count()) > 0;
-    if (!bobOffered) await alice.page.waitForTimeout(1000);
+  const irisCandidate = orientationFlow.locator(`.wizard-member[value="${irisName}"]`);
+  let irisOffered = false;
+  for (let attempt = 0; !irisOffered && attempt < 10; attempt++) {
+    irisOffered = (await irisCandidate.count()) > 0;
+    if (!irisOffered) await alice.page.waitForTimeout(1000);
   }
-  if (!bobOffered) {
-    throw new Error(`The orientation panel never offered bob`);
+  if (!irisOffered) {
+    throw new Error(`The orientation panel never offered iris`);
   }
   const offeredLabels = await orientationFlow.locator('.wizard-choice .wizard-member + span').allTextContents();
   console.log('ORIENTATION CANDIDATES:', offeredLabels.length, 'offered —', offeredLabels.join(', '));
   let oriented = false;
   for (let attempt = 0; !oriented && attempt < 10; attempt++) {
-    oriented = await completeFlow(alice.page, 'orientation', { tickMember: bobName });
+    oriented = await completeFlow(alice.page, 'orientation', { tickMember: irisName });
     if (!oriented) await alice.page.waitForTimeout(1000);
   }
   if (!oriented) {
     const statusBar = await alice.page.locator('#status').textContent();
     throw new Error(`The orientation never recorded. Status bar: ${statusBar || '(empty)'}`);
   }
-  console.log('ORIENTATION DECLARED:', aliceName, '→', bobName);
+  console.log('ORIENTATION DECLARED:', aliceName, '→', irisName);
 
   // The onboarding trail's feed row: 'X runs orientation for Y'.
   let feedRowSeen = false;
   for (let attempt = 0; !feedRowSeen && attempt < 15; attempt++) {
     await nav(alice.page, '/');
-    feedRowSeen = (await alice.page.locator(`.event-row:has-text("runs orientation for ${bobName}")`).count()) > 0;
+    feedRowSeen = (await alice.page.locator(`.event-row:has-text("runs orientation for ${irisName}")`).count()) > 0;
     if (!feedRowSeen) await alice.page.waitForTimeout(1000);
   }
-  if (!feedRowSeen) throw new Error(`The feed never showed alice's orientation row for bob`);
-  console.log('FEED ROW: runs orientation for', bobName);
+  if (!feedRowSeen) throw new Error(`The feed never showed alice's orientation row for iris`);
+  console.log('FEED ROW: runs orientation for', irisName);
 
   // ATTENDANCE-ONLY: the declare alone moves no tallies — alice's C_17 chip
-  // must be absent (element-scoped) BEFORE any of the star's work verifies.
+  // AND the star's C_0 chip must be absent (element-scoped) BEFORE any of the
+  // star's work verifies.
   await nav(alice.page, '/account');
   const c17ChipAbsent = alice.page.locator('#dim-tallies .tally:has-text("C_17")');
   if ((await c17ChipAbsent.count()) !== 0) {
-    throw new Error(`alice's C_17 chip appeared before bob's first verify: '${await c17ChipAbsent.first().textContent()}'`);
+    throw new Error(`alice's C_17 chip appeared before iris's first verify: '${await c17ChipAbsent.first().textContent()}'`);
   }
-  console.log('ATTENDANCE-ONLY: no C_17 chip after the declare alone');
+  await nav(iris.page, '/account');
+  const c0ChipAbsent = iris.page.locator('#dim-tallies .tally:has-text("C_0")');
+  if ((await c0ChipAbsent.count()) !== 0) {
+    throw new Error(`iris's C_0 chip appeared before her first verify: '${await c0ChipAbsent.first().textContent()}'`);
+  }
+  console.log('ATTENDANCE-ONLY: no C_17 chip (guide) and no C_0 chip (star) after the declare alone');
 
-  // The star's FIRST proven work: eve's completing check on claim A — the
-  // payload rides the guide's name (eve's mirror: bob oriented, first-proven
-  // unset) — and the machine credits the GUIDE's C_17 tally. The pin reads
-  // the chip's own element, EXACT text (the established standard). Bob rides
-  // claim A's lifecycle page (the settle mount proves the round-trip).
-  await openContribution(bob, claimASummary);
-  let starVerified = false;
-  for (let attempt = 0; !starVerified && attempt < 15; attempt++) {
-    await runContributionFlow(eve, claimASummary, 'verify', { choiceValue: 'yes', textValue: 'the oriented work checks out' });
-    starVerified = await settleFlowA
+  // The star's FIRST proven work: eve's corroborating check parks the
+  // corroboration at (1/2), frank's completing check is the credit event —
+  // the payload rides the guide's name (the verifier's mirror: iris oriented,
+  // first-proven unset) — and the machine credits BOTH consumers of the
+  // shared block: the guide's C_17 tally ('C_17 Meaning — 1') and the STAR's
+  // C_0 ('C_0 Crossing — 1', the entry credit for her first work a third
+  // party validated). The pins read the chips' OWN elements, EXACT text
+  // (the established standard).
+  const c17Chip = alice.page.locator('#dim-tallies .tally:has-text("C_17")');
+  const c0Chip = iris.page.locator('#dim-tallies .tally:has-text("C_0")');
+  await openContribution(iris, creditISummary);
+  let quorumHalf = false;
+  for (let attempt = 0; !quorumHalf && attempt < 15; attempt++) {
+    await runContributionFlow(eve, creditISummary, 'verify', { choiceValue: 'yes', textValue: 'the star’s first crossing checks out' });
+    quorumHalf = await eve.page
+      .locator('.lc-phase__progress:text-is("1/2")')
       .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true, () => false);
-    if (!starVerified) await eve.page.waitForTimeout(1000);
+    if (!quorumHalf) await eve.page.waitForTimeout(1000);
   }
-  if (!starVerified) {
+  if (!quorumHalf) {
     const statusBar = await eve.page.locator('#status').textContent();
-    throw new Error(`The star's first verify never recorded. Status bar: ${statusBar || '(empty)'}`);
+    throw new Error(`iris's first claim never showed the (1/2) corroboration quorum. Status bar: ${statusBar || '(empty)'}`);
   }
-  const c17Chip = alice.page.locator('#dim-tallies .tally:has-text("C_17")');
-  let c17Seen = false;
-  for (let attempt = 0; !c17Seen && attempt < 15; attempt++) {
-    c17Seen = (await c17Chip.count()) > 0;
-    if (!c17Seen) await alice.page.waitForTimeout(1000);
+  console.log('CROSSING PROGRESS: (1/2) after eve’s corroborating check');
+
+  let firstCrossingDone = false;
+  for (let attempt = 0; !firstCrossingDone && attempt < 15; attempt++) {
+    await runContributionFlow(frank, creditISummary, 'verify', { choiceValue: 'yes', textValue: 'the second corroborator agrees' });
+    firstCrossingDone = await settleFlowI
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!firstCrossingDone) await frank.page.waitForTimeout(1000);
   }
-  if (!c17Seen) throw new Error(`alice's C_17 tally missing from #dim-tallies after bob's first verify`);
-  const creditTally = (await c17Chip.textContent()).trim();
-  console.log('ORIENTATION TALLY:', creditTally);
-  if (creditTally !== 'C_17 Meaning — 1') {
-    throw new Error(`alice's C_17 tally should read 'C_17 Meaning — 1' (match 1 x the unset alpha default 1), got '${creditTally}'`);
+  if (!firstCrossingDone) {
+    const statusBar = await frank.page.locator('#status').textContent();
+    throw new Error(`iris's first claim's completing check never recorded. Status bar: ${statusBar || '(empty)'}`);
   }
 
-  // The star settles claim A; frank's completing check on claim B is the
-  // star's SECOND proven step — the first-proven stamp holds and the chip
-  // stays EXACTLY 'C_17 Meaning — 1'.
-  let starSettled = false;
-  for (let attempt = 0; !starSettled && attempt < 15; attempt++) {
-    await openContribution(bob, claimASummary);
-    await completeFlow(bob.page, 'settle', { textValue: 'accepting the oriented outcome' });
-    starSettled = await bob.page
+  let bothCreditsSeen = false;
+  // The chips are /account-mounted (route-scoped in the SPA): walk iris back
+  // to her account before polling — alice's page was left there by the
+  // attendance assert.
+  await nav(iris.page, '/account');
+  for (let attempt = 0; !bothCreditsSeen && attempt < 15; attempt++) {
+    bothCreditsSeen = (await c17Chip.count()) > 0 && (await c0Chip.count()) > 0;
+    if (!bothCreditsSeen) {
+      await alice.page.waitForTimeout(1000);
+      await iris.page.waitForTimeout(1000);
+    }
+  }
+  if (!bothCreditsSeen) throw new Error(`the credit chips missing after iris's first proven work (guide C_17 / star C_0)`);
+  const guideTally = (await c17Chip.textContent()).trim();
+  const crossingTally = (await c0Chip.textContent()).trim();
+  console.log('CROSSING TALLIES:', guideTally, '|', crossingTally);
+  if (guideTally !== 'C_17 Meaning — 1') {
+    throw new Error(`alice's C_17 tally should read 'C_17 Meaning — 1' (match 1 x the unset alpha default 1), got '${guideTally}'`);
+  }
+  if (crossingTally !== 'C_0 Crossing — 1') {
+    throw new Error(`iris's C_0 tally should read 'C_0 Crossing — 1' (the first-crossing credit: match 1 x the unset alpha default 1), got '${crossingTally}'`);
+  }
+  // $RES INVARIANT (C_0): the star's balance stands exactly at its captured
+  // seat — the embedded credit writes her tally, never money.
+  await nav(iris.page, '/account');
+  const irisResAfterFirst = Number(((await iris.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (irisResAfterFirst !== irisRes) {
+    throw new Error(`iris's balance moved across her first proven work (before ${irisRes}, after ${irisResAfterFirst}) — the C_0 credit must be tally-only`);
+  }
+  console.log('CROSSING RES INVARIANT: the C_0 credit moved no $RES');
+
+  // The star settles her first claim like every schema.
+  let firstSettled = false;
+  for (let attempt = 0; !firstSettled && attempt < 15; attempt++) {
+    await openContribution(iris, creditISummary);
+    await completeFlow(iris.page, 'settle', { textValue: 'accepting the corroborated crossing' });
+    firstSettled = await iris.page
       .locator('.lc-pill--accepted')
       .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true, () => false);
-    if (!starSettled) await bob.page.waitForTimeout(1000);
+    if (!firstSettled) await iris.page.waitForTimeout(1000);
   }
-  if (!starSettled) {
-    const statusBar = await bob.page.locator('#status').textContent();
-    throw new Error(`Claim A's pill never flipped to accepted. Status bar: ${statusBar || '(empty)'}`);
+  if (!firstSettled) {
+    const statusBar = await iris.page.locator('#status').textContent();
+    throw new Error(`iris's first claim's pill never flipped to accepted. Status bar: ${statusBar || '(empty)'}`);
   }
-  console.log('CONTRIBUTION STATUS PILL: accepted (oriented claim A)');
+  console.log('CONTRIBUTION STATUS PILL: accepted (iris’s first claim)');
 
-  // Bob rides claim B's lifecycle page for the second check's proof.
-  await openContribution(bob, claimBSummary);
-  let secondVerified = false;
-  for (let attempt = 0; !secondVerified && attempt < 15; attempt++) {
-    await runContributionFlow(frank, claimBSummary, 'verify', { choiceValue: 'yes', textValue: 'the oriented work checks out again' });
-    secondVerified = await settleFlowB
+  // The once-guard: the star's SECOND verified contribution — her claim II,
+  // corroborated by gina + harry — adds NEITHER: the verifiers' mirrors see
+  // the stamp, so no re-carry rides, and the shared register consumes both
+  // consumers. Both chips hold at EXACTLY 1 (reads after the settle flow's
+  // mount settles replication).
+  await openContribution(iris, creditIISummary);
+  let quorumHalfII = false;
+  for (let attempt = 0; !quorumHalfII && attempt < 15; attempt++) {
+    await runContributionFlow(gina, creditIISummary, 'verify', { choiceValue: 'yes', textValue: 'the star’s second crossing checks out' });
+    quorumHalfII = await gina.page
+      .locator('.lc-phase__progress:text-is("1/2")')
       .waitFor({ state: 'visible', timeout: 3000 })
       .then(() => true, () => false);
-    if (!secondVerified) await frank.page.waitForTimeout(1000);
+    if (!quorumHalfII) await gina.page.waitForTimeout(1000);
   }
-  if (!secondVerified) {
-    const statusBar = await frank.page.locator('#status').textContent();
-    throw new Error(`The star's second verify never recorded. Status bar: ${statusBar || '(empty)'}`);
+  if (!quorumHalfII) {
+    const statusBar = await gina.page.locator('#status').textContent();
+    throw new Error(`iris's second claim never showed the (1/2) corroboration quorum. Status bar: ${statusBar || '(empty)'}`);
   }
-  // The once-register: the second proven step paid nothing — the chip holds
-  // at EXACTLY 1 (reads after the settle flow's mount settles replication).
-  let afterSecondTally = null;
-  for (let attempt = 0; afterSecondTally === null && attempt < 15; attempt++) {
-    if ((await c17Chip.count()) > 0) {
-      const text = (await c17Chip.textContent()).trim();
-      if (text.startsWith('C_17')) afterSecondTally = text;
-    }
-    if (afterSecondTally === null) await alice.page.waitForTimeout(1000);
+  let secondCrossingDone = false;
+  for (let attempt = 0; !secondCrossingDone && attempt < 15; attempt++) {
+    await runContributionFlow(harry, creditIISummary, 'verify', { choiceValue: 'yes', textValue: 'the second corroboration completes' });
+    secondCrossingDone = await settleFlowII
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!secondCrossingDone) await harry.page.waitForTimeout(1000);
+  }
+  if (!secondCrossingDone) {
+    const statusBar = await harry.page.locator('#status').textContent();
+    throw new Error(`iris's second claim's completing check never recorded. Status bar: ${statusBar || '(empty)'}`);
   }
   await nav(alice.page, '/account');
-  const finalChip = (await c17Chip.textContent()).trim();
-  console.log('ORIENTATION TALLY (after the second verify):', finalChip);
-  if (afterSecondTally !== 'C_17 Meaning — 1' || finalChip !== 'C_17 Meaning — 1') {
-    throw new Error(`alice's C_17 tally must stay 'C_17 Meaning — 1' after the second verify, got '${finalChip}' (sampled '${afterSecondTally}')`);
+  await nav(iris.page, '/account');
+  await alice.page.waitForTimeout(1000);
+  await iris.page.waitForTimeout(1000);
+  const guideTallyAfterSecond = (await c17Chip.textContent()).trim();
+  const crossingTallyAfterSecond = (await c0Chip.textContent()).trim();
+  console.log('CROSSING TALLIES (after the second claim):', guideTallyAfterSecond, '|', crossingTallyAfterSecond);
+  if (guideTallyAfterSecond !== 'C_17 Meaning — 1' || crossingTallyAfterSecond !== 'C_0 Crossing — 1') {
+    throw new Error(`the once-guard must hold after the star's second verified contribution, got C_17 '${guideTallyAfterSecond}' / C_0 '${crossingTallyAfterSecond}'`);
   }
-  console.log('ONCE-REGISTER: the second proven step paid nothing — the chip holds at 1');
+  const irisResAfterSecond = Number(((await iris.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (irisResAfterSecond !== irisRes) {
+    throw new Error(`iris's balance moved across her second claim (before ${irisRes}, after ${irisResAfterSecond})`);
+  }
+  console.log('ONCE-REGISTER: the star’s second verified contribution added NEITHER — the chips hold at 1');
 
   // --- C_5 teaching claim (slice #6e) ---
   // Rides the claim-family arcs (recognition → orientation): it MUST come
   // after the orientation arc, because its reviewer needs a fresh reciprocity
   // pair with alice — every base-cast pair (bob, carol, dave) is consumed by
-  // the earlier flows, and eve has only ever verified bob. Round 2 is still
-  // open (the spine closed round 1 and round 2 is never published in this
-  // script), so the claim's contributions cannot touch any published-aggregate
-  // assert downstream.
+  // the earlier flows, and eve has only ever checked bob's and iris's work
+  // (never alice's). Round 2 is still open (the spine closed round 1 and
+  // round 2 is never published in this script), so the claim's contributions
+  // cannot touch any published-aggregate assert downstream.
   //
   // alice claims she taught bob: the taught pick is bob (members minus self),
   // the record tie pick is a record AUTHORED BY BOB (slice #6e's sharpened
@@ -1134,22 +1298,17 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   // is empty — pinned jest-side), and the penalty gateway pays the mirror
   // image when the claim's verification completes with a REJECT.
   //
-  // WHY two fresh members (gina, harry): reciprocity is strictly one check
-  // per member pair in BOTH directions, and every base-cast pair with alice
-  // is already consumed by the flows above (bob, carol, dave, eve all checked
-  // alice's work — the same constraint that forced eve and frank's
-  // registration for the orientation arc). gina and harry verify no one
-  // before their corroborations, so alice's pick list offers them. They sort
-  // after every member the ballot sections below assert on, so the
-  // custodian-election asserts are untouched.
-  console.log('Exposure: gina and harry registered as the fresh corroboration pool');
-  const ginaName = 'gina_e2e_' + Math.floor(Math.random() * 10000);
-  const harryName = 'harry_e2e_' + Math.floor(Math.random() * 10000);
-  gina = await runUser(ginaName);
-  console.log('Seventh page registered:', ginaName);
-  harry = await runUser(harryName);
-  console.log('Eighth page registered:', harryName);
-
+  // WHY gina + harry (registered in the orientation arc above as iris's
+  // second claim's corroborators): reciprocity is strictly one check per
+  // member pair in BOTH directions, and every base-cast pair with alice is
+  // already consumed by the flows above (bob, carol, dave, eve all checked
+  // alice's work) — but gina's and harry's pairs with ALICE are still
+  // unconsumed (they have only checked IRIS), so alice's pick list offers
+  // them. They sort after every member the ballot sections below assert on,
+  // so the custodian-election asserts are untouched. (Alice's own C_0 credit
+  // fired long ago — her first proven work was cycle 1's completing check —
+  // so this claim's completion rides no first-crossing event.)
+  console.log('Exposure: gina and harry corroborate (pairs with alice still fresh)');
   // THE CREDIT ARC: alice's exposure claim, corroborators gina + harry.
   // Gina's upheld check shows the all-parties (1/2) quorum chip; Harry's
   // completing check credits the FILER's C_15 tally (match 1 × the unset
@@ -1392,9 +1551,10 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   // C_9 tying it: the wizard's adopt pick offers EXACTLY her executed
   // proposals (the tie screen — the un-executed quadratic is NEVER offered,
   // the same truth the submit gate machine-reads), the reviewer is frank
-  // (the one member whose pair with alice the earlier arcs never consumed —
+  // (a member whose pair with alice the earlier arcs never consumed —
   // eve's pair went to the teaching claim, gina's and harry's to the
-  // corroborated exposure), and the SAME named verifier carries BOTH
+  // corroborated exposure; frank has only ever checked bob's and iris's
+  // work), and the SAME named verifier carries BOTH
   // milestone gates (the carve). The final gate credits once: alice's C_9
   // chip is exact AND her balance gains EXACTLY the +5 $RES adoption bonus
   // (the classification dim pays no bounty — the bonus is the tie's), while
@@ -1823,7 +1983,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     // route-scoped in the SPA, so each read gets a short timeout — a page
     // sitting on a route without that node just reports its route instead of
     // stalling the dump for 30s.
-    for (const [name, u] of [['alice', alice], ['bob', bob], ['carol', carol], ['dave', dave], ['eve', eve], ['frank', frank], ['gina', gina], ['harry', harry]]) {
+    for (const [name, u] of [['alice', alice], ['bob', bob], ['carol', carol], ['dave', dave], ['eve', eve], ['frank', frank], ['gina', gina], ['harry', harry], ['iris', iris]]) {
       if (!u?.page) continue;
       try {
         console.log(`[${name} status]`, await u.page.locator('#status').textContent({ timeout: 2000 }));
@@ -1836,7 +1996,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     }
     throw err;
   } finally {
-    for (const u of [alice, bob, carol, dave, eve, frank, gina, harry]) {
+    for (const u of [alice, bob, carol, dave, eve, frank, gina, harry, iris]) {
       if (u) { try { await u.browser.close(); } catch (err) { /* already closed */ } }
     }
   }
