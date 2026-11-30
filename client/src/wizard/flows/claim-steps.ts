@@ -120,13 +120,15 @@ export function claimTieSteps(
     // The REQUIRED reframe pick (slice #6m): every live proposal of ANY
     // member — the raw id as the value (the payload's `proposalId`), the
     // decision named in the label through the mirror (the creator's name
-    // rides the proposalCreators map). Single-select: exactly one decision.
+    // rides the proposalCreators map; an unmapped creator renders the bare
+    // title — the id is the machine's truth either way). Single-select:
+    // exactly one decision.
     return [
       {
         kind: 'choice' as const, id: 'reframe', title: 'Which decision does this reframe?',
         options: world.proposals.map((p) => ({
           value: p.id,
-          label: `${p.title} — by ${p.creator}`,
+          label: p.creator ? `${p.title} — by ${p.creator}` : p.title,
         })),
       },
     ];
