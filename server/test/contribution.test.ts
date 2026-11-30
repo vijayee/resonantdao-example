@@ -22,9 +22,13 @@ describe('contribution registry', () => {
     expect(DIMENSIONS[18].name).toBe('Moon');
   });
 
-  it('marks exactly C_1, C_2, C_18, C_19, C_5, C_15, C_7 and C_9 as implemented (payment rules + the wired claim schemas)', () => {
+  it('marks exactly C_0..C_21’s embedded + claimable machine rules as implemented — the picker stays the claimable list', () => {
+    // Slice #6i: C_0 (the first-crossing credit), C_11 (the fairness-audit
+    // credit), C_17 (the orientation guide's credit) and the C_20/C_21 spine
+    // credits are all machine rules now — every one EMBEDDED (never pickable:
+    // they surface through the flows they belong to).
     const implemented = DIMENSIONS.filter((d) => d.implemented).map((d) => d.index);
-    expect(implemented.sort((a, b) => a - b)).toEqual([1, 2, 5, 7, 9, 15, 18, 19]);
+    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 5, 7, 9, 11, 15, 17, 18, 19, 20, 21]);
   });
 
   it('marks pickable only the claimable dims — C_1, C_2, C_19, C_5, C_15, C_7, C_9 (C_18 is implemented but NOT pickable)', () => {
@@ -67,8 +71,8 @@ describe('contribution registry', () => {
     expect(paymentFor(1, 1)).toBe(RES_CONFIG.buildingBounty);
     expect(paymentFor(2, 0.5)).toBe(RES_CONFIG.recordingBaseCredit * 0.5);
   });
-  it('pays nothing for dimensions without implemented rules', () => {
-    expect(paymentFor(0, 1)).toBe(0);
+  it('pays no $RES bounty for dimensions without an outcome rule — the embedded credits are tally-only', () => {
+    expect(paymentFor(0, 1)).toBe(0); // C_0 is the first-crossing TALLY credit, never a bounty
     expect(paymentFor(18, 1)).toBe(0); // C_18 pays the verifier, not the submitter
     expect(paymentFor(7, 1)).toBe(0);
   });

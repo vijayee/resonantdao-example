@@ -786,19 +786,40 @@ export function makeVerifyContributionHandler(
     }
 
     if (isFinal) {
-      // The orientation credit (slice #6d, C_17): the SUBMITTER's guide earns
-      // the C_17 tally when the guide's orientee's work is FIRST proven — the
-      // completion of this verify step IS that first proven work, and the
-      // once-register (per-member) makes every later completion pay nothing.
-      // The stamp lives HERE, inside the hook's own write — one write site,
-      // not a separate tally pass (the register only ever carries the hook's
-      // 1; an un-oriented member's verify never touches it, per the gate
-      // above). The credited amount follows the recognition pattern verbatim
-      // (match × alphaFor(17) × the verified harm factor, register units).
-      if (payload.orientedBy !== undefined) {
-        const firstReg = CONTRIB_NAMES.firstProven(payload.submitter);
-        try { node.addRegister(firstReg, 0); } catch (err) { /* replay idempotence */ }
-        if ((state.getRegister(firstReg) || 0) !== 1) {
+      // The first-proven gate (slices #6d/#6i): the once-read happens ONCE at
+      // the tally block. `firstProven(member)` is the #6d rule itself — the
+      // register stamps on the member's FIRST completed verify step — and now
+      // both credits on the tally block consume it. Ordering per the #6i
+      // spec: (1) the C_0 credit to the submitter, (2) the C_17 hook, (3) the
+      // ONE stamp.
+      const firstReg = CONTRIB_NAMES.firstProven(payload.submitter);
+      try { node.addRegister(firstReg, 0); } catch (err) { /* replay idempotence */ }
+      const firstProvenOnce = (state.getRegister(firstReg) || 0) !== 1;
+      if (firstProvenOnce) {
+        // (1) The first-crossing credit (slice #6i, C_0 Fool): the entry
+        // credit for the first work a third party validated — the
+        // SUBMITTER's C_0 tally via the per-mille accumulate idiom
+        // (declare-first, raw prev, prev + toRegisterUnits(delta) with the
+        // signer tag). The delta follows the spine-credit rule — match 1 ×
+        // alphaFor(0), NO harm term: the proven event is the completion, not
+        // the outcome weight. An un-oriented member earns C_0 only; an
+        // oriented one earns the C_17 credit beside it at the same event.
+        const foolTally = CONTRIB_NAMES.dimensionBalance(payload.submitter, 0);
+        try { node.addRegister(foolTally, 0); } catch (err) { /* exists */ }
+        state.setRegister(
+          foolTally,
+          (state.getRegister(foolTally) || 0) + toRegisterUnits(dimensionDeltaFor(0, 1) * alphaFor(0)),
+          op.signerId
+        );
+        // (2) The orientation credit (slice #6d, C_17): the SUBMITTER's guide
+        // earns the C_17 tally when the guide's orientee's work is FIRST
+        // proven — the completion of this verify step IS that first proven
+        // work. The hook's once-condition arrives as the shared boolean
+        // above (the gate/stamp moved UP into the shared block — behavior
+        // identical: the same gate, the same credit, one stamp below). The
+        // credited amount follows the recognition pattern verbatim (match ×
+        // alphaFor(17) × the verified harm factor, register units).
+        if (payload.orientedBy !== undefined) {
           const guideTally = CONTRIB_NAMES.dimensionBalance(payload.orientedBy, 17);
           try { node.addRegister(guideTally, 0); } catch (err) { /* exists */ }
           state.setRegister(
@@ -806,8 +827,11 @@ export function makeVerifyContributionHandler(
             (state.getRegister(guideTally) || 0) + toRegisterUnits(dimensionDeltaFor(17, 1) * alphaFor(17) * harmFactor),
             op.signerId
           );
-          state.setRegister(firstReg, 1, op.signerId);
         }
+        // (3) The ONE stamp: the shared register marks the member's first
+        // proven work — oriented or not — so the second completed verify
+        // step credits NEITHER again.
+        state.setRegister(firstReg, 1, op.signerId);
       }
 
       // Step advance: at a terminal step the contribution is accepted.
@@ -1729,6 +1753,18 @@ export function makeAuditRoundHandler(
       state.setRegister(ROUND_NAMES.stage(round), STAGE_PUBLISHED, op.signerId);
       state.setRegister(ROUND_NAMES.current(), round + 1, op.signerId);
     }
+
+    // The fairness-audit credit (slice #6i, C_11): the driving member's
+    // dimension tally, weight-scaled per the general calibration rule
+    // (match = 1; the audit op carries no harm — no harmFactor term). The
+    // C_20 spine-credit block's exact shape, one handler over: declare-first
+    // the register, raw prev, prev + toRegisterUnits(delta) with the signer
+    // tag.
+    const alphaFor = (i: number) => fromRegisterUnits(state.getRegister(CALIBRATIONS.alpha(i)) || 0) || 1;
+    const delta = dimensionDeltaFor(11, 1) * alphaFor(11);
+    try { node.addRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 11), 0); } catch (err) { /* exists */ }
+    const prevTally = state.getRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 11)) || 0;
+    state.setRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 11), prevTally + toRegisterUnits(delta), op.signerId);
     return 0;
   };
 }

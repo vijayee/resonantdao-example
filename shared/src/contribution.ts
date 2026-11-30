@@ -34,7 +34,7 @@ export const DIMENSION_COUNT = 22 as const;
 // milestone claim, slice #6g — the two-verify-step shape) and C_9
 // (discovery, slice #6h — the milestone shape with the OPTIONAL adoption tie).
 export const DIMENSIONS: DimensionDef[] = [
-  { index: 0,  code: 'C_0',  name: 'Fool',       cls: 'Crossing',    implemented: false, pickable: false },
+  { index: 0,  code: 'C_0',  name: 'Fool',       cls: 'Crossing',    implemented: true,  pickable: false },
   { index: 1,  code: 'C_1',  name: 'Magician',   cls: 'Building',    implemented: true,  pickable: true },
   { index: 2,  code: 'C_2',  name: 'Priestess',  cls: 'Recording',   implemented: true,  pickable: true },
   { index: 3,  code: 'C_3',  name: 'Empress',    cls: 'Nurturing',   implemented: false, pickable: false },
@@ -45,17 +45,17 @@ export const DIMENSIONS: DimensionDef[] = [
   { index: 8,  code: 'C_8',  name: 'Strength',   cls: 'Resolving',   implemented: false, pickable: false },
   { index: 9,  code: 'C_9',  name: 'Hermit',     cls: 'Discovering', implemented: true,  pickable: true },
   { index: 10, code: 'C_10', name: 'Wheel',      cls: 'Cycling',     implemented: false, pickable: false },
-  { index: 11, code: 'C_11', name: 'Justice',    cls: 'Weighing',    implemented: false, pickable: false },
+  { index: 11, code: 'C_11', name: 'Justice',    cls: 'Weighing',    implemented: true,  pickable: false },
   { index: 12, code: 'C_12', name: 'Hanged Man', cls: 'Re-seeing',   implemented: false, pickable: false },
   { index: 13, code: 'C_13', name: 'Death',      cls: 'Ending',      implemented: false, pickable: false },
   { index: 14, code: 'C_14', name: 'Temperance', cls: 'Balancing',   implemented: false, pickable: false },
   { index: 15, code: 'C_15', name: 'Devil',      cls: 'Exposing',    implemented: true,  pickable: true },
   { index: 16, code: 'C_16', name: 'Tower',      cls: 'Responding',  implemented: false, pickable: false },
-  { index: 17, code: 'C_17', name: 'Star',       cls: 'Meaning',     implemented: false, pickable: false },
+  { index: 17, code: 'C_17', name: 'Star',       cls: 'Meaning',     implemented: true,  pickable: false },
   { index: 18, code: 'C_18', name: 'Moon',       cls: 'Verifying',   implemented: true,  pickable: false },
   { index: 19, code: 'C_19', name: 'Sun',        cls: 'Celebrating', implemented: true,  pickable: true },
-  { index: 20, code: 'C_20', name: 'Judgement',  cls: 'Reckoning',   implemented: false, pickable: false },
-  { index: 21, code: 'C_21', name: 'World',      cls: 'Integrating', implemented: false, pickable: false },
+  { index: 20, code: 'C_20', name: 'Judgement',  cls: 'Reckoning',   implemented: true,  pickable: false },
+  { index: 21, code: 'C_21', name: 'World',      cls: 'Integrating', implemented: true,  pickable: false },
 ];
 
 export const CALIBRATION_VERSION = 'v1' as const;

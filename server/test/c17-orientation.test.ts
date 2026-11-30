@@ -323,8 +323,13 @@ describe('C_17 verify: the guide’s credit rides the orientee’s FIRST proven 
     expect(tally('alice', 17)).toBe(toRegisterUnits(1));
   });
 
-  it('V-D. no registry + no re-carry → no hook: the pre-#6d arc is byte-identical', () => {
-    // bob is NEVER oriented; the verify payload carries no orientedBy.
+  it('V-D. no registry + no re-carry → no hook: the guide credit stays absent on the plain arc', () => {
+    // bob is NEVER oriented; the verify payload carries no orientedBy — the
+    // C_17 hook never fires and alice's guide tally never comes to exist.
+    // (Slice #6i: the hook's once/stamp moved UP into the verify handler's
+    // shared first-proven block — the register now stamps on the member's
+    // FIRST completed verify step per #6d's own rule, carrying the plain
+    // arc's C_0 credit; the GUIDE-side behavior is identical.)
     expect(submit(state, makeOp('submit_contribution', 'bob', submitOp({
       contributionId: 'c-plain',
       dims: { '2': 1 },
@@ -335,7 +340,7 @@ describe('C_17 verify: the guide’s credit rides the orientee’s FIRST proven 
       contributionId: 'c-plain', orientedBy: undefined,
     }))).toBe(0);
     expect(tally('alice', 17)).toBe(0); // no C_17 register ever written
-    expect(state.getRegister(CONTRIB_NAMES.firstProven('bob'))).toBe(0); // no stamp
+    expect(state.getRegister(CONTRIB_NAMES.firstProven('bob'))).toBe(1); // the shared stamp (C_0's)
     expect(res('bob')).toBe(3); // the arc's own economics unchanged
     expect(res('carol')).toBe(2);
   });
