@@ -81,11 +81,14 @@ async function voteOption(page, proposalId, optionLabel) {
 // Drive an in-place wizard flow to completion. `choiceValue` selects the
 // flow's FIRST-STEP radio (verify decision / audit fairness); `textValue`
 // fills the first text step encountered; `tickMember` ticks the members
-// step's checkbox (the reassign flow's pick — members + review, no text).
-// Retries through the flow's own draft-resume path: a failed submit keeps
-// the draft (and the open flow), so a later attempt resumes at the restored
-// step with everything filled.
-async function completeFlow(page, flowId, { choiceValue = null, textValue = '', tickMember = null } = {}) {
+// step's checkbox (the reassign flow's pick — members + review, no text);
+// `severity` (slice #6j) ticks the C_16 verify turn's SECOND choice step —
+// the sizing radios (`.wizard-option--severity[value=…]`, their class keyed
+// on the step id, so the drive is EXACT and never touches the decision
+// radios). Retries through the flow's own draft-resume path: a failed submit
+// keeps the draft (and the open flow), so a later attempt resumes at the
+// restored step with everything filled.
+async function completeFlow(page, flowId, { choiceValue = null, textValue = '', tickMember = null, severity = null } = {}) {
   // Return value intentionally ignored by callers: the UI effect (settle
   // button, pill flip, next spine button) is the assertion.
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -103,6 +106,16 @@ async function completeFlow(page, flowId, { choiceValue = null, textValue = '', 
       if (atChoiceStep) {
         await choiceControl.check();
         await flow.locator('.wizard-next').click();
+        // The C_16 sizing step (slice #6j): rides DIRECTLY after the decision
+        // choice on a crisis-detection's verify turn — a second choice step;
+        // a flow whose verify turn carries no sizing step (every other claim)
+        // renders none, and the caller never passes a severity there.
+        if (severity !== null) {
+          const sevControl = flow.locator(`.wizard-option--severity[value="${severity}"]`);
+          await sevControl.waitFor({ state: 'visible', timeout: 3000 });
+          await sevControl.check();
+          await flow.locator('.wizard-next').click();
+        }
         await flow.locator('textarea').waitFor({ state: 'visible', timeout: 3000 });
       }
       if (atMembersStep) {
@@ -201,9 +214,9 @@ async function openContribution(user, rowTitle) {
 // row link, then drive the current turn's form (verify) via completeFlow.
 // The UI effect (the next turn's flow mounting, a pill flip) is the caller's
 // assertion.
-async function runContributionFlow(user, rowTitle, flowId, { choiceValue = null, textValue = '' } = {}) {
+async function runContributionFlow(user, rowTitle, flowId, { choiceValue = null, textValue = '', severity = null } = {}) {
   await openContribution(user, rowTitle);
-  await completeFlow(user.page, flowId, { choiceValue, textValue });
+  await completeFlow(user.page, flowId, { choiceValue, textValue, severity });
 }
 
 // One full wizard cycle (single-verifier schema): submit (TARGETED: the
@@ -545,6 +558,10 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   let gina = null;
   let harry = null;
   let iris = null;
+  let june = null;
+  let karl = null;
+  let lena = null;
+  let milo = null;
   try {
   const aliceName = 'alice_e2e_' + Math.floor(Math.random() * 10000);
   const bobName = 'bob_e2e_' + Math.floor(Math.random() * 10000);
@@ -1749,6 +1766,289 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   console.log('DISCOVERY BONUS: alice +5 $RES for the adopted tie');
 
 
+  // --- C_16 crisis chain (slice #6j) ---
+  // The TWO-SHAPE claim: a DETECTION (reported, never paid — sized by its
+  // reviewer at the verify turn's added severity step) and a RESPONSE tied to
+  // a VERIFIED-SIZED crisis (credited to the FILER, scaled by the crisis's
+  // machine-stamped severity). Fresh pairs per arc (the established
+  // reciprocity convention): june detects, karl verifies her detection,
+  // lena responds tying june's crisis, milo verifies the response (the
+  // response's verifier makes NO severity choice — the credit reads the
+  // crisis's register, never the response's own review). june's $RES car
+  // stays EXACTLY 0 through the whole chain (the detection pays nothing —
+  // "spotting one earns nothing", T-E's browser seat).
+  console.log('Crisis chain: june reports, karl sizes at 4, lena stabilizes, milo verifies');
+  const juneName = 'june_e2e_' + Math.floor(Math.random() * 10000);
+  const karlName = 'karl_e2e_' + Math.floor(Math.random() * 10000);
+  const lenaName = 'lena_e2e_' + Math.floor(Math.random() * 10000);
+  const miloName = 'milo_e2e_' + Math.floor(Math.random() * 10000);
+  june = await runUser(juneName);
+  console.log('Tenth page registered:', juneName);
+  karl = await runUser(karlName);
+  console.log('Eleventh page registered:', karlName);
+  lena = await runUser(lenaName);
+  console.log('Twelfth page registered:', lenaName);
+  milo = await runUser(miloName);
+  console.log('Thirteenth page registered:', miloName);
+
+  // june's $RES seat: fresh member, EXACTLY 0 — the chain's detection pays
+  // its filer NOTHING (every credit below is tally-only).
+  const juneDetectionRes = async () => {
+    await nav(june.page, '/account');
+    await june.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+    const v = Number(((await june.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+    if (Number.isNaN(v)) throw new Error(`june's $RES balance never rendered a parsable number`);
+    return v;
+  };
+  if (await juneDetectionRes() !== 0) {
+    throw new Error(`june's pre-arc $RES balance should be EXACTLY 0 for a fresh member`);
+  }
+
+  // THE DETECTION (the wizard drives the dynamic 0|1 crisis pick): NO sized
+  // crisis exists yet, so the pick renders EMPTY ("Nothing eligible") and its
+  // count is EXACTLY 0 — the DETECTION path passes Next straight through.
+  const detectSummary = 'Crisis report e2e demo ' + Math.floor(Math.random() * 10000);
+  await nav(june.page, '/contribute');
+  await june.page.click('#new-contribution-btn');
+  const detectFlow = june.page.locator('.wizard-flow[data-flow-id="contribute-new"]');
+  await detectFlow.waitFor({ state: 'visible', timeout: 10000 });
+  // The DERIVED picker carries C_16 (implemented ∧ schema-wired ∧ pickable).
+  await detectFlow.locator('.wizard-option[value="16"]').check();
+  await detectFlow.locator('.wizard-next').click();
+  const emptyCrisisPick = detectFlow.locator('.wizard-member--crisis');
+  let crisisPickEmpty = false;
+  for (let attempt = 0; !crisisPickEmpty && attempt < 10; attempt++) {
+    crisisPickEmpty = (await emptyCrisisPick.count()) === 0
+      && (await detectFlow.locator('p.muted:has-text("Nothing eligible to pick right now.")').count()) > 0;
+    if (!crisisPickEmpty) await june.page.waitForTimeout(1000);
+  }
+  if (!crisisPickEmpty) {
+    throw new Error(`The C_16 wizard's crisis pick should render EMPTY (the machine has no sized crisis) on june's detection`);
+  }
+  await detectFlow.locator('.wizard-next').click();
+  await detectFlow.locator('.wizard-member--verifiers').first().waitFor({ state: 'visible', timeout: 10000 });
+  await detectFlow.locator(`.wizard-member--verifiers[value="${karlName}"]`).check();
+  await detectFlow.locator('.wizard-next').click();
+  await detectFlow.locator('textarea').fill(detectSummary);
+  await detectFlow.locator('.wizard-next').click();
+  await detectFlow.locator('.wizard-evidence-pointer').fill('https://example.com/evidence/crisis-report');
+  await detectFlow.locator('.wizard-next').click();
+  await detectFlow.locator('.wizard-submit').click();
+  await june.page.waitForURL(/\/contribute\/[0-9a-f-]{36}$/, { timeout: 30000 });
+  const crisisId = june.page.url().split('/contribute/')[1];
+  console.log('Submitted the crisis detection:', crisisId);
+
+  // THE REGISTER SCREEN'S IN-FLIGHT NEGATIVE (the machine severity register
+  // is still 0 — the detection is unverified): lena's C_16 wizard at this
+  // exact window offers NO crisis at all (the same empty state june walked)
+  // — an unsized crisis is never offerable, the register screen's browser
+  // leg. (The machine gate's negative legs stay jest's T-C.)
+  await nav(lena.page, '/contribute');
+  await lena.page.click('#new-contribution-btn');
+  const lenaProbeFlow = lena.page.locator('.wizard-flow[data-flow-id="contribute-new"]');
+  await lenaProbeFlow.waitFor({ state: 'visible', timeout: 10000 });
+  await lenaProbeFlow.locator('.wizard-option[value="16"]').check();
+  await lenaProbeFlow.locator('.wizard-next').click();
+  let probeEmpty = false;
+  for (let attempt = 0; !probeEmpty && attempt < 10; attempt++) {
+    probeEmpty = (await lenaProbeFlow.locator('.wizard-member--crisis').count()) === 0;
+    if (!probeEmpty) await lena.page.waitForTimeout(1000);
+  }
+  if (!probeEmpty) {
+    throw new Error(`lena's probe C_16 wizard offered a crisis while none was sized yet — the severity register screen never landed`);
+  }
+  await lenaProbeFlow.locator('.wizard-flow__cancel').click();
+  console.log('CRISIS SCREEN NEGATIVE: the unsized register offers nothing (the probe walked away)');
+
+  // karl's verify turn: the rail carries the added sizing step (the rail is
+  // the EXACT element-level render — the decision flow alone reads no
+  // 'How severe?' dot), and the drive ticks the severity radio class (the
+  // step id keys it — the decision radios are a different class entirely).
+  await openContribution(karl, detectSummary);
+  const karlVerifyFlow = karl.page.locator('.wizard-flow[data-flow-id="verify"]');
+  let severityDotSeen = false;
+  for (let attempt = 0; !severityDotSeen && attempt < 15; attempt++) {
+    if ((await karlVerifyFlow.locator('.wizard-flow__dot:text-is("How severe?")').count()) === 0) {
+      await openContribution(karl, detectSummary);
+      if ((await karlVerifyFlow.locator('.wizard-flow__dot:text-is("How severe?")').count()) === 0) await karl.page.waitForTimeout(1000);
+      continue;
+    }
+    severityDotSeen = true;
+  }
+  if (!severityDotSeen) {
+    throw new Error(`karl's verify flow rail never carried the 'How severe?' sizing step`);
+  }
+  const detectSettleFlow = june.page.locator('.wizard-flow[data-flow-id="settle"]');
+  let crisisChecked = false;
+  for (let attempt = 0; !crisisChecked && attempt < 15; attempt++) {
+    await runContributionFlow(karl, detectSummary, 'verify', { choiceValue: 'yes', textValue: 'the crisis is live and reported', severity: '4' });
+    crisisChecked = await detectSettleFlow
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+  }
+  if (!crisisChecked) {
+    const statusBar = await karl.page.locator('#status').textContent();
+    throw new Error(`The crisis detection's verify never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('CRISIS SIZED: karl upheld at severity 4');
+
+  // The detection settles like every schema (june stays on the lifecycle page).
+  let crisisSettled = false;
+  for (let attempt = 0; !crisisSettled && attempt < 15; attempt++) {
+    await completeFlow(june.page, 'settle', { textValue: 'accepting the verified crisis' });
+    crisisSettled = await june.page
+      .locator('.lc-pill--accepted')
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+  }
+  if (!crisisSettled) {
+    const statusBar = await june.page.locator('#status').textContent();
+    throw new Error(`The crisis detection's pill never flipped to accepted. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('CONTRIBUTION STATUS PILL: accepted (crisis detection)');
+
+  // THE RESPONSE: lena's wizard now offers EXACTLY the one sized crisis (the
+  // register read surfacing — the raw id, the established LOW-cosmetic
+  // pattern), the review line maps it through the mirror, and the response
+  // ties it.
+  await nav(lena.page, '/contribute');
+  await lena.page.click('#new-contribution-btn');
+  const respondFlow = lena.page.locator('.wizard-flow[data-flow-id="contribute-new"]');
+  await respondFlow.waitFor({ state: 'visible', timeout: 10000 });
+  await respondFlow.locator('.wizard-option[value="16"]').check();
+  await respondFlow.locator('.wizard-next').click();
+  const crisisOption = respondFlow.locator(`.wizard-member--crisis[value="${crisisId}"]`);
+  let crisisOffered = false;
+  for (let attempt = 0; !crisisOffered && attempt < 10; attempt++) {
+    crisisOffered = (await crisisOption.count()) > 0;
+    if (!crisisOffered) await lena.page.waitForTimeout(1000);
+  }
+  if (!crisisOffered) {
+    throw new Error(`The response wizard never offered the sized crisis (${crisisId}) — the severity register's read never surfaced`);
+  }
+  const offeredCrisisCount = (await respondFlow.locator('.wizard-member--crisis').count());
+  if (offeredCrisisCount !== 1) {
+    throw new Error(`The crisis pick should offer EXACTLY the one sized crisis (got ${offeredCrisisCount})`);
+  }
+  await crisisOption.check();
+  await respondFlow.locator('.wizard-next').click();
+  await respondFlow.locator('.wizard-member--verifiers').first().waitFor({ state: 'visible', timeout: 10000 });
+  await respondFlow.locator(`.wizard-member--verifiers[value="${miloName}"]`).check();
+  await respondFlow.locator('.wizard-next').click();
+  const respondSummary = 'Crisis stabilization e2e demo ' + Math.floor(Math.random() * 10000);
+  await respondFlow.locator('textarea').fill(respondSummary);
+  await respondFlow.locator('.wizard-next').click();
+  await respondFlow.locator('.wizard-evidence-pointer').fill('https://example.com/evidence/crisis-response');
+  await respondFlow.locator('.wizard-next').click();
+  await respondFlow.locator('.wizard-submit').waitFor({ state: 'visible', timeout: 10000 });
+  const respondReview = (await respondFlow.locator('#wizard-review').textContent()) ?? '';
+  if (!respondReview.includes(`Stabilized crisis: "${detectSummary}"`)) {
+    throw new Error(`Response review missing the stabilized-crisis line: ${respondReview}`);
+  }
+  await respondFlow.locator('.wizard-submit').click();
+  await lena.page.waitForURL(/\/contribute\/[0-9a-f-]{36}$/, { timeout: 30000 });
+  console.log('Submitted the crisis response:', lena.page.url().split('/contribute/')[1]);
+
+  // milo's verify turn: NO sizing step (the response's reviewer never
+  // re-sizes — the credit reads the crisis's register). The rail's NEGATIVE
+  // render is the pin: no 'How severe?' dot on his verify flow at all.
+  await openContribution(milo, respondSummary);
+  const miloVerifyFlow = milo.page.locator('.wizard-flow[data-flow-id="verify"]');
+  for (let attempt = 0; attempt < 15; attempt++) {
+    if ((await miloVerifyFlow.count()) === 0) {
+      await openContribution(milo, respondSummary);
+      continue;
+    }
+    break;
+  }
+  if ((await miloVerifyFlow.locator('.wizard-flow__dot:text-is("How severe?")').count()) !== 0) {
+    throw new Error(`milo's verify flow (the RESPONSE) carries a sizing step — the response reviewer must never be asked for a severity`);
+  }
+  const respondSettleFlow = lena.page.locator('.wizard-flow[data-flow-id="settle"]');
+  let responseChecked = false;
+  for (let attempt = 0; !responseChecked && attempt < 15; attempt++) {
+    await runContributionFlow(milo, respondSummary, 'verify', { choiceValue: 'yes', textValue: 'the stabilization rides the verified crisis' });
+    responseChecked = await respondSettleFlow
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+  }
+  if (!responseChecked) {
+    const statusBar = await milo.page.locator('#status').textContent();
+    throw new Error(`The crisis response's verify never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+
+  let respondSettled = false;
+  for (let attempt = 0; !respondSettled && attempt < 15; attempt++) {
+    await completeFlow(lena.page, 'settle', { textValue: 'accepting the stabilization' });
+    respondSettled = await lena.page
+      .locator('.lc-pill--accepted')
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+  }
+  if (!respondSettled) {
+    const statusBar = await lena.page.locator('#status').textContent();
+    throw new Error(`The crisis response's pill never flipped to accepted. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('CONTRIBUTION STATUS PILL: accepted (crisis response)');
+
+  // THE FILER'S CHIP, 'C_16 Responding — 2' EXACT (element-scoped — the
+  // established standard; the chip carries the dimension CLASS, per every
+  // earlier pin): match 1 × the unset alpha default 1 × the crisis's
+  // verified severity 4 × 0.5 = 2.0 — the sizing knob rendered.
+  await nav(lena.page, '/account');
+  const crisisChip = lena.page.locator('#dim-tallies .tally:has-text("C_16")');
+  let crisisTallySeen = false;
+  for (let attempt = 0; !crisisTallySeen && attempt < 15; attempt++) {
+    crisisTallySeen = (await crisisChip.count()) > 0;
+    if (!crisisTallySeen) await lena.page.waitForTimeout(1000);
+  }
+  if (!crisisTallySeen) throw new Error(`lena's C_16 tally missing from #dim-tallies after the response`);
+  const crisisTally = (await crisisChip.textContent()).trim();
+  console.log('CRISIS RESPONSE TALLY:', crisisTally);
+  if (crisisTally !== 'C_16 Responding — 2') {
+    throw new Error(`lena's C_16 tally should read 'C_16 Responding — 2' (match 1 x alpha 1 x severity 4 x 0.5), got '${crisisTally}'`);
+  }
+
+  // THE FILER-NO-CREDIT PIN (the detection's spec line, element-scoped):
+  // june — who reported and settled the crisis — carries NO C_16 chip at all
+  // ("spotting one earns nothing"); her C_0 entry credit (her first proven
+  // work) rides beside it, and C_16 is the ABSENT state the panel shows.
+  await nav(june.page, '/account');
+  await june.page.locator('#dim-tallies').waitFor({ state: 'visible', timeout: 10000 });
+  let detectChipCount = -1;
+  for (let attempt = 0; attempt < 15; attempt++) {
+    detectChipCount = (await june.page.locator('#dim-tallies .tally:has-text("C_16")').count());
+    if (detectChipCount === 0) break;
+    await june.page.waitForTimeout(1000);
+  }
+  if (detectChipCount !== 0) {
+    throw new Error(`june (the crisis DETECTOR) carries a C_16 chip — the detection must pay the filer nothing`);
+  }
+  console.log('FILER-NO-CREDIT: the detector carries no C_16 chip');
+
+  // THE $RES INVARIANT (T-E's browser seat): june still holds EXACTLY 0 (the
+  // chain's two settled contributions moved no money to either filer); the
+  // verifiers carry exactly the standing +2 each. lena's balance too (the
+  // response credit is tally-only — no C_16 bounty, no bonus).
+  if (await juneDetectionRes() !== 0) {
+    throw new Error(`june's $RES moved across the crisis chain — the detection path must pay nothing and C_16 carries no bounty`);
+  }
+  await nav(lena.page, '/account');
+  await lena.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const lenaRes = Number(((await lena.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (lenaRes !== 0) {
+    throw new Error(`lena (the response filer) should hold EXACTLY 0 $RES (the credit is tally-only), got '${lenaRes}'`);
+  }
+  await nav(karl.page, '/account');
+  await karl.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const karlRes = Number(((await karl.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (karlRes !== 2) {
+    throw new Error(`karl (the sizing verifier) should hold EXACTLY +2 $RES for his check, got '${karlRes}'`);
+  }
+  console.log('CRISIS RES INVARIANT: the chain moved no $RES to the filers; the verifiers carry +2 each');
+
+
+
   // --- Custodian election flow ---
   // carol and dave registered (live pages) back in the contribution flows;
   // the candidates list is every member set — alphabetical, so alice is
@@ -1983,7 +2283,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     // route-scoped in the SPA, so each read gets a short timeout — a page
     // sitting on a route without that node just reports its route instead of
     // stalling the dump for 30s.
-    for (const [name, u] of [['alice', alice], ['bob', bob], ['carol', carol], ['dave', dave], ['eve', eve], ['frank', frank], ['gina', gina], ['harry', harry], ['iris', iris]]) {
+    for (const [name, u] of [['alice', alice], ['bob', bob], ['carol', carol], ['dave', dave], ['eve', eve], ['frank', frank], ['gina', gina], ['harry', harry], ['iris', iris], ['june', june], ['karl', karl], ['lena', lena], ['milo', milo]]) {
       if (!u?.page) continue;
       try {
         console.log(`[${name} status]`, await u.page.locator('#status').textContent({ timeout: 2000 }));
@@ -1996,7 +2296,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     }
     throw err;
   } finally {
-    for (const u of [alice, bob, carol, dave, eve, frank, gina, harry, iris]) {
+    for (const u of [alice, bob, carol, dave, eve, frank, gina, harry, iris, june, karl, lena, milo]) {
       if (u) { try { await u.browser.close(); } catch (err) { /* already closed */ } }
     }
   }

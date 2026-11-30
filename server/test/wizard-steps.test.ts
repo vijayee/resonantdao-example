@@ -175,7 +175,7 @@ describe('claimTieSteps — the claim flows walk their ties per the dim answer',
     expect(validateStep(adopt, { adopt: 'p-mine' })).toBeNull();
   });
 
-  it('C_16 gains the crisis pick: the VERIFIED-SIZED crises of any member, count 0|1 — the detection/reponse shape (slice #6j)', () => {
+  it('C_16 gains the crisis pick: the VERIFIED-SIZED crises of any member, count 0|1 — the detection/response shape (slice #6j)', () => {
     // The options are the machine-sized 16-detections (their raw ids — the
     // review line maps them through the mirror, the established LOW-cosmetic
     // pattern): the ids of ANY member's sized crises (the tie is memberless).
