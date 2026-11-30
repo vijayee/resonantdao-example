@@ -7,6 +7,7 @@ export type FeedEventType =
   | 'verifiers_reassigned'
   | 'orientation_declared'
   | 'mentoring_declared'
+  | 'claim_accepted'
   | 'election_started' | 'election_finalized'
   | 'round_audited' | 'round_reckoned' | 'round_published';
 
@@ -34,6 +35,9 @@ export const CONSEQUENTIAL_OPS: ReadonlySet<string> = new Set([
   'reassign_verifiers',
   'declare_orientation',
   'declare_mentoring',
+  // The multi-party acceptance (slice #6n, C_8/C_6): a party's signed accept
+  // is the feed's visible multi-party event.
+  'accept_claim',
   'start_election', 'finalize_election',
   'audit_round', 'reckon_round', 'complete_round',
 ]);
@@ -48,6 +52,7 @@ const OP_TO_EVENT: Record<string, FeedEventType> = {
   reassign_verifiers: 'verifiers_reassigned',
   declare_orientation: 'orientation_declared',
   declare_mentoring: 'mentoring_declared',
+  accept_claim: 'claim_accepted',
   start_election: 'election_started',
   finalize_election: 'election_finalized',
   audit_round: 'round_audited',
@@ -150,6 +155,20 @@ export function feedEventFromOp(
       // event — the mentor declares whose growth they nurture.
       const mentee = typeof payload.mentee === 'string' ? payload.mentee : '';
       return { ...base, summary: `${signerId} nurtures ${mentee}'s growth`.trim() };
+    }
+    case 'accept_claim': {
+      // The acceptance (slice #6n, C_8/C_6): "Y accepts X's Z claim" — the
+      // accepting PARTY signs, the filer's name rides the owner-pinned
+      // re-carry, the claim id names the record (the established LOW-cosmetic
+      // id slice).
+      const claimId = typeof payload.claimId === 'string' ? payload.claimId : '';
+      const filer = typeof payload.submitter === 'string' ? payload.submitter : '';
+      const target = filer ? `${filer}'s` : 'the';
+      return {
+        ...base,
+        summary: `${signerId} accepts ${target} ${claimId.slice(0, 8)} claim`.trim(),
+        targetId: claimId || undefined,
+      };
     }
     case 'start_election':
       return {

@@ -152,9 +152,28 @@ describe('feed event builder', () => {
     expect(ev!.summary).toBe("alice nurtures bob's growth");
   });
 
+  it('maps accept_claim to the multi-party acceptance row (slice #6n — the party signs)', () => {
+    const ev = feedEventFromOp(
+      'accept_claim', 'carol',
+      JSON.stringify({ claimId: '12345678-9abc-def0-1234-567890abcdef', submitter: 'dave' }), 15000, 1, 23,
+    ) as FeedEvent;
+    expect(ev!.type).toBe('claim_accepted');
+    expect(ev!.summary).toBe("carol accepts dave's 12345678 claim");
+    expect(ev!.targetId).toBe('12345678-9abc-def0-1234-567890abcdef');
+  });
+
+  it('maps accept_claim without the filer re-carry to the degraded row', () => {
+    const ev = feedEventFromOp(
+      'accept_claim', 'eve',
+      JSON.stringify({ claimId: '12345678' }), 16000, 1, 24,
+    ) as FeedEvent;
+    expect(ev!.type).toBe('claim_accepted');
+    expect(ev!.summary).toBe('eve accepts the 12345678 claim');
+  });
+
   it('declares exactly the consequential op set', () => {
     expect([...CONSEQUENTIAL_OPS].sort()).toEqual([
-      'appeal_verdict', 'audit_round', 'complete_round', 'create_proposal', 'declare_mentoring', 'declare_orientation', 'execute',
+      'accept_claim', 'appeal_verdict', 'audit_round', 'complete_round', 'create_proposal', 'declare_mentoring', 'declare_orientation', 'execute',
       'finalize_election', 'reassign_verifiers', 'reckon_round', 'settle_contribution',
       'start_election', 'submit_contribution', 'verify_contribution',
     ]);

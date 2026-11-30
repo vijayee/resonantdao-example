@@ -133,6 +133,29 @@ export interface ContributionPayload {
   // severity register — a VERIFIED-SIZED detection); absent → the detection
   // (a plain claim, submittable by any member, credited to no one).
   crisisId?: string;
+  // The dispute resolution ties (slice #6n, C_8): set ONLY on C_8 claims —
+  // the two DISPUTANTS the resolver names (members, ≠ each other, ≠ the
+  // resolver). The submit stamps BOTH into the resolution parties set (the
+  // verify belt) and the shared claimParties set (the accept op's pin); the
+  // severity rides the VERIFY payload, never this one.
+  partyA?: string;
+  partyB?: string;
+  // The joint-build tie (slice #6n, C_6): set ONLY on C_6 claims — the
+  // CO-BUILDER (≠ the filer, a member). The submit stamps BOTH builders into
+  // the shared jointWith set (the verify/settle re-carry pins) and the
+  // co-author alone into the shared claimParties set (the accept op's pin).
+  jointWith?: string;
+}
+
+// Acceptance (slice #6n, C_8/C_6): the ONE generic multi-party op. Any
+// registered PARTY signs their acceptance of a pending claim — the gates (the
+// party pin, the once-per-signer bar, the not-terminal check) live in the
+// handler; the payload carries the claim id and an OWNER-PINNED re-carry of
+// the filer's name for the feed row (a forged re-carry is -1 — the machine's
+// owner set is the referee).
+export interface AcceptClaimPayload {
+  claimId: string;
+  submitter?: string; // the filer, re-carried for the feed row; pinned against the claim's owner set
 }
 
 // Recognition claims (slice #6a, C_19): a ContributionPayload whose
@@ -206,6 +229,12 @@ export interface VerifyContributionPayload {
   // the CRISIS's register, never the payload's) and an invalid value is
   // rejected outright, never defaulted silently.
   severity?: number; // the reviewer's sizing: an integer 1..5 (raw register unit)
+  // The joint-build re-carry (slice #6n, C_6): re-carried on the verify
+  // payload for C_6 claims only — the C_19/C_5 pattern (the machine cannot
+  // enumerate the claim's tie OR-set, so the co-builder's name rides the
+  // payload), pinned against the claim's submit-stamped jointWith set (a
+  // forged or absent name is -1). Absent on every other dimension.
+  jointWith?: string; // the claim's co-builder
 }
 
 export interface SettleContributionPayload {
@@ -227,6 +256,18 @@ export interface SettleContributionPayload {
   // name credits nobody; the op's standing effects are independent of it).
   // Absent (or a non-mentor name) → no share.
   mentor?: string;
+  // The joint-build re-carry (slice #6n, C_6): the CO-BUILDER, re-carried by
+  // the client from the claim's mirror — the machine cannot enumerate the
+  // jointWith OR-set to FIND the name (the mentor re-carry pattern). The
+  // re-carry is NOT trusted: the C_6 settle credit pins it against the
+  // submit-stamped jointWith set (a forged name credits nobody).
+  jointWith?: string;
+  // The verified verdict's re-carry (slice #6n, C_6): the verify step's
+  // strongest harm verdict, client-attested from the mirror (the same PoC
+  // trust class as the settle payload's verifiers list) — the C_6 half-split
+  // scales by it (a 'reduced' verdict halves each share; 'voided' zeroes
+  // them). Invalid values are rejected outright, never defaulted silently.
+  harm?: HarmVerdict;
 }
 
 export interface AppealVerdictPayload {

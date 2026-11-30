@@ -43,6 +43,11 @@ export const POLICIES = {
   // Mentoring (slice #6l, C_3): every member may declare themselves a mentor
   // for another member — the class line mirrors the other member ops.
   declare_mentoring: 'role:member OR role:custodian',
+  // Acceptance (slice #6n, C_8/C_6): the ONE generic multi-party op. The
+  // signer's party membership lives IN the handler (the submit-stamped
+  // claimParties set); the class line mirrors the other member ops — an
+  // unnamed policy line defaults to admin-only and members refuse.
+  accept_claim: 'role:member OR role:custodian',
 } as const;
 
 export const STATE_NAMES = {
@@ -162,6 +167,37 @@ export const CONTRIB_NAMES = {
   // design's "capped/cycle-gated" terms machine-checked.
   nurturePaid: (mentor: string, mentee: string, round: number) =>
     `nurture:${mentor}:${mentee}:${round}`,
+  // Slice #6n (C_8 Strength + C_6 Lovers) — the multi-party acceptance
+  // registry, ONE generic machine shape both claim dims stamp and read:
+  //   claimParties(id)       — the accept op's pin: the signer must be IN this
+  //                            submit-stamped set (C_8 stamps BOTH disputants;
+  //                            C_6 stamps the CO-AUTHOR only — a filer never
+  //                            signs their own build).
+  //   accepted(id)           — the acceptances themselves: one signer-tagged
+  //                            element per accepted party.
+  //   acceptCount(id)        — the numeric companion: incremented per accepted
+  //                            signature (handlers cannot count OR-set
+  //                            elements, so the settle gate reads numbers).
+  //   requiredAcceptCount(id) — the rule-stamped bar (C_8 = 2, C_6 = 1): the
+  //                            settle gate requires acceptCount ≥ this, and
+  //                            the 0 default keeps every pre-#6n claim's
+  //                            settle ungated.
+  //   resolutionParties(id)  — C_8's disputant pair stamp: the verify gate's
+  //                            neutrality belt (the named reviewer must not be
+  //                            a disputant).
+  //   resolutionSeverity(id) — C_8's RAW severity register (1..5, no per-mille
+  //                            scaling — the crisis-severity unit), stamped
+  //                            at the resolution's final verify; the settle
+  //                            credit scales by it × 0.5.
+  //   jointWith(id)          — C_6's builder pair stamp (filer + co-author):
+  //                            the verify/settle re-carry pins read it.
+  claimParties: (claimId: string) => `contrib:${claimId}:aparties`,
+  accepted: (claimId: string) => `contrib:${claimId}:acc`,
+  acceptCount: (claimId: string) => `contrib:${claimId}:acount`,
+  requiredAcceptCount: (claimId: string) => `contrib:${claimId}:aneed`,
+  resolutionParties: (claimId: string) => `contrib:${claimId}:rparties`,
+  resolutionSeverity: (claimId: string) => `contrib:${claimId}:rsev`,
+  jointWith: (claimId: string) => `contrib:${claimId}:jwith`,
 } as const;
 
 export const ROUND_NAMES = {

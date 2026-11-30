@@ -7,6 +7,7 @@ import {
 import {
   makeAddMemberHandler,
   makeAppealVerdictHandler,
+  makeAcceptClaimHandler,
   makeAuditRoundHandler,
   makeCastBallotHandler,
   makeCastRunoffVoteHandler,
@@ -71,6 +72,9 @@ export class DaoNode {
     this.node.setPolicy('reassign_verifiers', POLICIES.reassign_verifiers);
     this.node.setPolicy('declare_orientation', POLICIES.declare_orientation);
     this.node.setPolicy('declare_mentoring', POLICIES.declare_mentoring);
+    // Acceptance (slice #6n, C_8/C_6): the ONE generic multi-party op (the
+    // party gate lives IN the handler — the submit-stamped claimParties set).
+    this.node.setPolicy('accept_claim', POLICIES.accept_claim);
     this.node.setPolicy('audit_round', POLICIES.audit_round);
     this.node.setPolicy('reckon_round', POLICIES.reckon_round);
     this.node.setPolicy('complete_round', POLICIES.complete_round);
@@ -92,6 +96,7 @@ export class DaoNode {
     this.node.registerHandlerJs('reassign_verifiers', makeReassignVerifiersHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('declare_orientation', makeDeclareOrientationHandler(this.node));
     this.node.registerHandlerJs('declare_mentoring', makeDeclareMentoringHandler(this.node));
+    this.node.registerHandlerJs('accept_claim', makeAcceptClaimHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('remove_member', makeRemoveMemberHandler());
     this.node.registerHandlerJs('sync_roles', () => 0); // admin-signed; roles applied out-of-band
     this.node.registerHandlerJs('audit_round', makeAuditRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));

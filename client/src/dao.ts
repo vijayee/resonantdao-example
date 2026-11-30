@@ -8,6 +8,7 @@ import { derivedVoteBalance } from '@shared/round';
 import { FeedEvent, feedEventFromOp } from '@shared/feed';
 import { fromRegisterUnits, strongestHarm, HarmVerdict } from '@shared/contribution';
 import {
+  AcceptClaimPayload,
   AuditRoundPayload,
   CastBallotPayload,
   CastRunoffVotePayload,
@@ -31,6 +32,7 @@ import {
   VotePayload,
 } from '@shared/types';
 import {
+  makeAcceptClaimHandler,
   makeAddMemberHandler,
   makeAppealVerdictHandler,
   makeAuditRoundHandler,
@@ -166,6 +168,9 @@ export class BrowserDao {
     this.node.setPolicy('reassign_verifiers', POLICIES.reassign_verifiers);
     this.node.setPolicy('declare_orientation', POLICIES.declare_orientation);
     this.node.setPolicy('declare_mentoring', POLICIES.declare_mentoring);
+    // Acceptance (slice #6n, C_8/C_6): the ONE generic multi-party op (the
+    // party gate lives IN the handler — the submit-stamped claimParties set).
+    this.node.setPolicy('accept_claim', POLICIES.accept_claim);
     this.node.setPolicy('audit_round', POLICIES.audit_round);
     this.node.setPolicy('reckon_round', POLICIES.reckon_round);
     this.node.setPolicy('complete_round', POLICIES.complete_round);
@@ -184,6 +189,7 @@ export class BrowserDao {
     this.node.registerHandlerJs('reassign_verifiers', makeReassignVerifiersHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('declare_orientation', makeDeclareOrientationHandler(this.node));
     this.node.registerHandlerJs('declare_mentoring', makeDeclareMentoringHandler(this.node));
+    this.node.registerHandlerJs('accept_claim', makeAcceptClaimHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('audit_round', makeAuditRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('reckon_round', makeReckonRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('complete_round', makeCompleteRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
@@ -274,6 +280,14 @@ export class BrowserDao {
   // relation's visible event; the pair once-guard lives in the handler.
   async declareMentoring(userId: string, payload: DeclareMentoringPayload): Promise<Uint8Array> {
     return this.signAndSerialize('declare_mentoring', userId, JSON.stringify(payload));
+  }
+
+  // Acceptance (slice #6n, C_8/C_6): the ONE generic multi-party op — a
+  // registered party signs their acceptance of a pending claim; the gates
+  // (the party pin, the once-per-signer bar, the not-terminal check) live in
+  // the handler.
+  async acceptClaim(userId: string, payload: AcceptClaimPayload): Promise<Uint8Array> {
+    return this.signAndSerialize('accept_claim', userId, JSON.stringify(payload));
   }
 
   async auditRound(userId: string, payload: AuditRoundPayload): Promise<Uint8Array> {

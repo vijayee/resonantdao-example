@@ -1,5 +1,5 @@
 import { HandlerState, HandlerOperation } from 'crabs-wasm';
-import { AddMemberPayload, AppealVerdictPayload, AuditRoundPayload, CastBallotPayload, CastRunoffVotePayload, CompleteRoundPayload, ContributionPayload, DeclareMentoringPayload, DeclareOrientationPayload, ExecutePayload, FinalizeElectionPayload, ProposalPayload, ProposalType, ReassignVerifiersPayload, ReckonRoundPayload, RemoveMemberPayload, SetCalibrationVersionPayload, SetRctAlphaPayload, SettleContributionPayload, StartElectionPayload, VerifyContributionPayload, VotePayload } from './types';
+import { AcceptClaimPayload, AddMemberPayload, AppealVerdictPayload, AuditRoundPayload, CastBallotPayload, CastRunoffVotePayload, CompleteRoundPayload, ContributionPayload, DeclareMentoringPayload, DeclareOrientationPayload, ExecutePayload, FinalizeElectionPayload, ProposalPayload, ProposalType, ReassignVerifiersPayload, ReckonRoundPayload, RemoveMemberPayload, SetCalibrationVersionPayload, SetRctAlphaPayload, SettleContributionPayload, StartElectionPayload, VerifyContributionPayload, VotePayload } from './types';
 import {
   CALIBRATIONS, CHECK_NAMES, CONTRIB_NAMES, CUSTODIAN_SEATS, ELECTION_NAMES, RECIP_NAMES, RES_CONFIG, RES_NAMES, ROUND_NAMES, RCT_NAMES, RUNOFF_SUFFIX, runoffId, STATE_NAMES, TIMING, TOKEN_NAMES, VOTE_THRESHOLD,
 } from './policies';
@@ -107,6 +107,21 @@ interface ClaimNode {
 //     nothing (C_16's detection: the reviewer SIZES the crisis into the
 //     severity register, the filer earns no tally). Absent on every rule
 //     without such a stamp (byte-identical for C_19/C_5/C_7/C_9/C_15).
+//   - acceptanceParties (slice #6n, C_8/C_6): the rule's REQUIRED-ACCEPTANCE
+//     bar (C_8 = 2, C_6 = 1) — the submit's stamp hook writes it into the
+//     requiredAcceptCount register, the generic accept_claim op increments
+//     the companion acceptCount register per signed party, and the settle
+//     gate reads the two numbers (acceptCount ≥ requiredAcceptCount). A rule
+//     without the flag stamps nothing and stays ungated (byte-identical).
+//   - creditOnSettle (slice #6n): the OPTIONAL settle-side credit branch —
+//     the tally write the verify path cannot express because its AMOUNT and
+//     TIMING ride the acceptance-gated settle (C_8: the severity-scaled
+//     resolver credit; C_6: the even half-split across BOTH builders). The
+//     hook runs in the settle handler after the acceptance gate; a rule
+//     whose verify-side credit is absent (creditTarget undefined) and whose
+//     dims pay no bounty (paymentFor 0) is NEVER credited at verify — the
+//     settle branch is the tally's sole site. Absent on every pre-#6n rule
+//     (byte-identical).
 // C_19's inline blocks (slice #6a) refactored INTO this map — behavior
 // identical for C_19 (its contracts stay byte-green). The next claim types
 // (C_15's corroboration etc.) design onto this map, not around it.
@@ -114,9 +129,14 @@ interface ClaimRule {
   submitOk(state: HandlerState, payload: ContributionPayload, signerId: string): boolean;
   tieSets(contributionId: string): string[];
   stamp(state: HandlerState, payload: ContributionPayload, signerId: string): void;
-  verifyGate(node: ClaimNode, state: HandlerState, payload: VerifyContributionPayload): boolean;
+  // The signerId rides the gate (slice #6n): C_8's neutrality belt needs the
+  // REVIEWER's id (op.signerId) to cross-check the parties set — pre-#6n
+  // rules ignore it.
+  verifyGate(node: ClaimNode, state: HandlerState, payload: VerifyContributionPayload, signerId: string): boolean;
   creditTarget(payload: VerifyContributionPayload): string | undefined;
   creditDim: number;
+  acceptanceParties?: number;
+  creditOnSettle?(node: ClaimNode, state: HandlerState, payload: SettleContributionPayload, signerId: string): void;
   // THE PENALTY GATEWAY (slice #6f, C_15): the claim's reject pays the FILER.
   rejectPenalty?: boolean;
   // THE BONUS HOOK (slice #6h, C_9): an OPTIONAL flat $RES side payment at
@@ -507,6 +527,163 @@ const CLAIM_RULES: Record<number, ClaimRule> = {
     creditTarget: (payload) => payload.submitter,
     creditDim: 12,
   },
+  // C_8 Strength (slice #6n): the DISPUTE RESOLUTION — the multi-party pair's
+  // first shape, riding the generic accept_claim gate. The resolver (the
+  // filer) names the two DISPUTANTS (partyA/partyB: members, ≠ each other, ≠
+  // the resolver) and the ONE neutral reviewer (the targeted single count).
+  // The submit stamps BOTH disputants into the resolution parties set (the
+  // verify gate's neutrality belt) and into the shared claimParties set (the
+  // accept op's pin), plus the required-acceptance count 2 (BOTH parties sign
+  // before the settle gate opens). The reviewer SIZES the dispute at the
+  // verify turn's severity step (the C_16 pattern): a pass REQUIRES the 1..5
+  // integer, and the stampVerify hook writes it RAW into the resolution
+  // severity register at the final completing pass. The tally-timing shift:
+  // C_8 pays NO verify-side credit (paymentFor 0 ∧ creditTarget undefined —
+  // the general loops skip it); the settle branch
+  // (creditOnSettle) pays the RESOLVER's C_8 tally
+  // match × alphaFor(8) × (severity × 0.5) ONCE at the acceptance-gated
+  // settle. No $RES moves anywhere (the classification dim pays tallies
+  // only). A REJECT never sizes (the gate runs on the pass path only).
+  8: {
+    submitOk: (state, payload, signerId) => {
+      if (!Array.isArray(payload.verifiers) || payload.verifiers.length === 0) {
+        return false; // the named-reviewer shape (the resolution needs its neutral checker NAMED)
+      }
+      const a = payload.partyA;
+      const b = payload.partyB;
+      return (
+        isNonEmptyString(a) && isNonEmptyString(b) &&
+        a !== b && a !== signerId && b !== signerId &&
+        state.setContains(STATE_NAMES.members, a) &&
+        state.setContains(STATE_NAMES.members, b)
+      );
+    },
+    tieSets: (contributionId) => [CONTRIB_NAMES.resolutionParties(contributionId), CONTRIB_NAMES.claimParties(contributionId)],
+    stamp: (state, payload, signerId) => {
+      // The parties' stamps: BOTH disputants into the resolution set (the
+      // verify belt reads it) and into the shared claimParties set (the
+      // accept op reads that ONE set), and the required-acceptance bar.
+      state.setRegister(CONTRIB_NAMES.requiredAcceptCount(payload.contributionId), 2, signerId);
+      state.setAdd(CONTRIB_NAMES.resolutionParties(payload.contributionId), payload.partyA as string, `submit:party:${payload.partyA as string}:${signerId}`);
+      state.setAdd(CONTRIB_NAMES.resolutionParties(payload.contributionId), payload.partyB as string, `submit:party:${payload.partyB as string}:${signerId}`);
+      state.setAdd(CONTRIB_NAMES.claimParties(payload.contributionId), payload.partyA as string, `submit:party:${payload.partyA as string}:${signerId}`);
+      state.setAdd(CONTRIB_NAMES.claimParties(payload.contributionId), payload.partyB as string, `submit:party:${payload.partyB as string}:${signerId}`);
+    },
+    verifyGate: (node, state, payload, signerId) => {
+      // THE SIZING REQUIREMENT (the C_16 detection pattern): a pass SIZES the
+      // dispute — the payload must carry the reviewer's 1..5 integer (invalid
+      // values die outright at the handler's top-level validation; here the
+      // presence is the gate — a REJECT never sizes).
+      if (!isValidSeverity(payload.severity)) {
+        return false;
+      }
+      // The neutrality belt: the reviewer must be NEITHER disputant (the
+      // client's verifiers pick screens them out; this is the machine's own
+      // cross-check — a named reviewer who IS a party dies all-or-nothing).
+      // Declare-first per the real-wasm idiom.
+      try { node.addORSet(CONTRIB_NAMES.resolutionParties(payload.contributionId)); } catch (err) { /* exists */ }
+      return !state.setContains(CONTRIB_NAMES.resolutionParties(payload.contributionId), signerId);
+    },
+    creditTarget: () => undefined, // the tally's sole site is the settle branch (the timing shift)
+    creditDim: 8,
+    acceptanceParties: 2,
+    // The reviewer's SIZING stamp at the final completing pass — the C_16
+    // pattern verbatim: the register stores the reviewer's RAW integer 1..5
+    // (the settle credit's read; 0 = un-sized, unreachable for a settled
+    // claim since the settle requires the verify step done).
+    stampVerify: (node, state, payload, signerId) => {
+      const sevReg = CONTRIB_NAMES.resolutionSeverity(payload.contributionId);
+      try { node.addRegister(sevReg, 0); } catch (err) { /* exists */ }
+      state.setRegister(sevReg, payload.severity as number, signerId);
+    },
+    // THE SEVERITY-SCALED RESOLVER CREDIT at the acceptance-gated settle:
+    // match × alphaFor(8) × (severity × 0.5) — the raw register read (the C_16
+    // creditScale convention; severity 3 = ×1.5). A zero severity (never
+    // stamped) scales the delta to 0 — nothing moves.
+    creditOnSettle: (node, state, payload, signerId) => {
+      const sev = state.getRegister(CONTRIB_NAMES.resolutionSeverity(payload.contributionId)) || 0;
+      const match = payload.dims?.['8'] ?? 0;
+      if (sev <= 0 || match <= 0) {
+        return;
+      }
+      const alphaFor = (i: number) => fromRegisterUnits(state.getRegister(CALIBRATIONS.alpha(i)) || 0) || 1;
+      const delta = dimensionDeltaFor(8, match) * alphaFor(8) * (sev * 0.5);
+      const tallyReg = CONTRIB_NAMES.dimensionBalance(payload.submitter, 8);
+      try { node.addRegister(tallyReg, 0); } catch (err) { /* exists */ }
+      state.setRegister(tallyReg, (state.getRegister(tallyReg) || 0) + toRegisterUnits(delta), signerId);
+    },
+  },
+  // C_6 Lovers (slice #6n): the JOINT BUILD — the pair's second shape. The
+  // filer names the CO-BUILDER (jointWith: a member, ≠ the filer); the submit
+  // stamps BOTH builders into the shared jointWith set (the verify/settle
+  // re-carry pins read it) and the CO-AUTHOR ALONE into the shared
+  // claimParties set (the filer never signs their own build — exactly ONE
+  // acceptance gates the settle, requiredAcceptCount 1). The verify re-carries
+  // the jointWith name (pinned). The tally-timing shift as on C_8, with the
+  // EVEN SPLIT at settle: each builder's C_6 tally gains
+  // match × alphaFor(6) × harm ÷ 2 — the harm factor is the verified
+  // verdict's strongest carry on the SETTLE payload (client-attested, the
+  // settle payload's established trust class). No $RES moves.
+  6: {
+    submitOk: (state, payload, signerId) => {
+      const co = payload.jointWith;
+      return isNonEmptyString(co) && co !== signerId && state.setContains(STATE_NAMES.members, co);
+    },
+    tieSets: (contributionId) => [CONTRIB_NAMES.jointWith(contributionId), CONTRIB_NAMES.claimParties(contributionId)],
+    stamp: (state, payload, signerId) => {
+      // BOTH builders into the jointWith set (the pins' universe); the
+      // CO-AUTHOR alone into the shared claimParties set (the accept op's
+      // universe); the required-acceptance bar 1.
+      state.setRegister(CONTRIB_NAMES.requiredAcceptCount(payload.contributionId), 1, signerId);
+      state.setAdd(CONTRIB_NAMES.jointWith(payload.contributionId), signerId, `submit:jwith:${signerId}:owner`);
+      state.setAdd(CONTRIB_NAMES.jointWith(payload.contributionId), payload.jointWith as string, `submit:jwith:${payload.jointWith as string}:${signerId}`);
+      state.setAdd(CONTRIB_NAMES.claimParties(payload.contributionId), payload.jointWith as string, `submit:party:${payload.jointWith as string}:${signerId}`);
+    },
+    verifyGate: (node, state, payload) => {
+      // The re-carry pin (the C_19/C_5 pattern): the verify payload's
+      // jointWith is NOT trusted — it must satisfy the submit-stamped joint
+      // set (a forged or absent name is a forged tie, -1 all-or-nothing).
+      if (!isNonEmptyString(payload.jointWith)) {
+        return false;
+      }
+      try { node.addORSet(CONTRIB_NAMES.jointWith(payload.contributionId)); } catch (err) { /* exists */ }
+      return state.setContains(CONTRIB_NAMES.jointWith(payload.contributionId), payload.jointWith);
+    },
+    creditTarget: () => undefined, // the tally's sole site is the settle branch (the timing shift)
+    creditDim: 6,
+    acceptanceParties: 1,
+    // THE EVEN SPLIT at the acceptance-gated settle: each builder's C_6 tally
+    // gains match × alphaFor(6) × harmFactor ÷ 2, accumulated per-side with
+    // the standing per-mille idiom (each delta rounded ONCE into register
+    // units). The co-author's name rides the SETTLE payload's re-carry and
+    // the handler pins it against the submit-stamped joint set — a forged
+    // name credits nobody and forfeits the filer's own half too (the branch
+    // pays both or neither; a settle-side re-carry can only give away
+    // nothing).
+    creditOnSettle: (node, state, payload, signerId) => {
+      const co = payload.jointWith;
+      const match = payload.dims?.['6'] ?? 0;
+      if (!isNonEmptyString(co) || match <= 0 || co === payload.submitter) {
+        return;
+      }
+      try { node.addORSet(CONTRIB_NAMES.jointWith(payload.contributionId)); } catch (err) { /* exists */ }
+      if (!state.setContains(CONTRIB_NAMES.jointWith(payload.contributionId), co)) {
+        return; // forged re-carry: the split names nobody
+      }
+      const alphaFor = (i: number) => fromRegisterUnits(state.getRegister(CALIBRATIONS.alpha(i)) || 0) || 1;
+      const harm = harmFactorFor(payload.harm);
+      const half = (dimensionDeltaFor(6, match) * alphaFor(6) * harm) / 2;
+      if (half <= 0) {
+        return; // a voided verdict pays nothing (the tally register is never created)
+      }
+      const filerTally = CONTRIB_NAMES.dimensionBalance(payload.submitter, 6);
+      const coTally = CONTRIB_NAMES.dimensionBalance(co, 6);
+      try { node.addRegister(filerTally, 0); } catch (err) { /* exists */ }
+      try { node.addRegister(coTally, 0); } catch (err) { /* exists */ }
+      state.setRegister(filerTally, (state.getRegister(filerTally) || 0) + toRegisterUnits(half), signerId);
+      state.setRegister(coTally, (state.getRegister(coTally) || 0) + toRegisterUnits(half), signerId);
+    },
+  },
 };
 
 // Every schema starts with a submit step whose op is 'submit_contribution',
@@ -599,6 +776,16 @@ export function makeSubmitContributionHandler(
     // STAYS 0 — the unset is the truth the gate's delta math reads).
     try { node.addRegister(CONTRIB_NAMES.reframeTotal(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
     try { node.addRegister(CONTRIB_NAMES.reframeLeader(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
+    // Slice #6n's acceptance registry (C_8/C_6): declared for EVERY
+    // contribution — the required-acceptance bar (the rule's stamp writes it;
+    // the 0 initial is the machine's ungated state every pre-#6n claim keeps),
+    // the accept op's numeric companion and per-signer accepted set, and the
+    // resolution's RAW severity register. The 0 initials are the machine's
+    // "no requirement / no signature / un-sized" truths.
+    try { node.addRegister(CONTRIB_NAMES.requiredAcceptCount(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
+    try { node.addRegister(CONTRIB_NAMES.acceptCount(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
+    try { node.addORSet(CONTRIB_NAMES.accepted(payload.contributionId)); } catch (err) { /* ignore duplicate */ }
+    try { node.addRegister(CONTRIB_NAMES.resolutionSeverity(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
     state.setAdd(CONTRIB_NAMES.owner(payload.contributionId), op.signerId, `submit:owner:${op.signerId}`);
     const verifyStep = schema.steps.find((s) => s.op === 'verify_contribution')!;
     try { node.addRegister(CONTRIB_NAMES.verifyCount(payload.contributionId), verifyStep.requirement.count); } catch (err) { /* ignore duplicate */ }
@@ -784,7 +971,10 @@ export function makeVerifyContributionHandler(
     if (payload.pass) {
       for (const [dimKey] of Object.entries(payload.dims)) {
         const rule = CLAIM_RULES[Number(dimKey)];
-        if (rule !== undefined && !rule.verifyGate(node, state, payload)) {
+        // The signerId rides the gate (slice #6n): C_8's neutrality belt
+        // cross-checks the reviewer against the resolution's parties set —
+        // pre-#6n rules ignore the parameter.
+        if (rule !== undefined && !rule.verifyGate(node, state, payload, op.signerId)) {
           return -1;
         }
       }
@@ -1112,7 +1302,12 @@ export function makeSettleContributionHandler(
       !isNonEmptyString(payload.submitter) ||
       !isNonEmptyString(payload.reason) ||
       (payload.schemaVersion !== undefined && !KNOWN_SCHEMA_VERSIONS(payload.schemaVersion)) ||
-      (payload.dims !== undefined && !isValidDims(payload.dims))
+      (payload.dims !== undefined && !isValidDims(payload.dims)) ||
+      // The joint-build verdict re-carry (slice #6n, C_6): present values must
+      // be valid harm verdicts — invalid strings are rejected outright, never
+      // defaulted silently (the harm-verdict pattern). ABSENT is legal (the
+      // C_8 and pre-#6n settles carry none).
+      !isValidHarm(payload.harm)
     ) {
       return -1;
     }
@@ -1147,6 +1342,19 @@ export function makeSettleContributionHandler(
       settleIndex = 2; // legacy positional: the single-verify schemas' terminal
     }
     if (state.getRegister(CONTRIB_NAMES.step(payload.contributionId)) !== settleIndex) {
+      return -1;
+    }
+    // THE ACCEPTANCE GATE (slice #6n, C_8/C_6): a claim whose rule requires
+    // party signatures (requiredAcceptCount > 0, stamped by the rule's submit
+    // branch) settles ONLY once every required signature stands — the machine's
+    // numeric acceptance registry, read as acceptCount ≥ requiredAcceptCount.
+    // The gate reads REGISTERS keyed by the claim id (the honest machine
+    // route): it holds regardless of the settle payload's dims re-carry, so a
+    // legacy-positional settle (no dims) cannot bypass it, and it never fires
+    // on a pre-#6n claim (required 0 — byte-identical, no acceptances ever
+    // demanded). All-or-nothing: the whole op dies BEFORE any write below.
+    const requiredAccepts = state.getRegister(CONTRIB_NAMES.requiredAcceptCount(payload.contributionId)) || 0;
+    if (requiredAccepts > 0 && (state.getRegister(CONTRIB_NAMES.acceptCount(payload.contributionId)) || 0) < requiredAccepts) {
       return -1;
     }
     // Client-attested verifier list (deduped, non-empty strings only) — every
@@ -1231,6 +1439,102 @@ export function makeSettleContributionHandler(
         }
       }
     }
+
+    // THE MULTI-PARTY CREDIT (slice #6n, C_8/C_6): the settlement-side claim
+    // rules — the tally writes whose AMOUNT and TIMING ride the
+    // acceptance-gated settle (C_8's severity-scaled resolver credit, C_6's
+    // even half-split). The verify handler NEVER touches these dims (payment
+    // 0 ∧ no creditTarget on their rules — the C_8/C_6 tally's sole site is
+    // this branch); a legacy settle without the dims re-carry credits nothing
+    // (no record dims to dispatch on — the pre-#6n shape).
+    if (payload.dims !== undefined) {
+      for (const [dimKey] of Object.entries(payload.dims)) {
+        const rule = CLAIM_RULES[Number(dimKey)];
+        rule?.creditOnSettle?.(node, state, payload, op.signerId);
+      }
+    }
+    return 0;
+  };
+}
+
+// Lifecycle op 'accept_claim' (slice #6n, C_8/C_6): the ONE generic
+// multi-party acceptance. Any REGISTERED PARTY of the claim signs their
+// acceptance — C_8's two disputants, C_6's sole co-author; the party universe
+// is ONE submit-stamped set (claimParties) both dims' rules write, so the op
+// stays per-dim-agnostic. Gates, all-or-nothing before any write: the claim
+// exists (the contributions set) and is NOT terminal (status 0 pending or 3
+// appealed — an accepted/rejected claim takes no more signatures); the signer
+// is a member and IN the claimParties set (the machine's party pin — a
+// non-party signature is forged); the signer has not ALREADY accepted (the
+// once-per-signer bar setContains reads); and the optional owner re-carry
+// (the feed row's filer name) must satisfy the machine's owner set. On
+// success: the accepted OR-set carries the signer (signer-tagged), the
+// NUMERIC acceptCount register increments (the settle gate's read — handlers
+// cannot count OR-set elements), and the explanation record exists (the
+// every-decision-explains invariant). The op PAYS NOBODY — a signature, not
+// a wage.
+export function makeAcceptClaimHandler(
+  node: { addORSet(name: string): void; addRegister(name: string, initial?: number): void },
+  config: { getTimeMs?: () => number } = {}
+) {
+  return (state: HandlerState, op: HandlerOperation): number => {
+    const payload: AcceptClaimPayload = JSON.parse(op.payload || '{}');
+    if (!isNonEmptyString(payload.claimId)) {
+      return -1;
+    }
+    if (!state.setContains(STATE_NAMES.members, op.signerId)) {
+      return -1;
+    }
+    if (!state.setContains(STATE_NAMES.contributions, payload.claimId)) {
+      return -1; // a ghost claim accepts nobody
+    }
+    const status = state.getRegister(CONTRIB_NAMES.status(payload.claimId));
+    if (status !== STATUS_PENDING && status !== STATUS_APPEALED) {
+      return -1; // accepted/rejected claims are terminal — the door is closed
+    }
+    // The PARTY pin: the signer must be IN the submit-stamped claimParties
+    // set (C_8's disputants, C_6's co-author — the ONE shared registry). A
+    // membership test needs no set enumeration: the signer is KNOWN.
+    try { node.addORSet(CONTRIB_NAMES.claimParties(payload.claimId)); } catch (err) { /* declared by submit */ }
+    if (!state.setContains(CONTRIB_NAMES.claimParties(payload.claimId), op.signerId)) {
+      return -1;
+    }
+    // The once-per-signer bar: a party signs exactly once (a repeat is -1).
+    try { node.addORSet(CONTRIB_NAMES.accepted(payload.claimId)); } catch (err) { /* declared by submit */ }
+    if (state.setContains(CONTRIB_NAMES.accepted(payload.claimId), op.signerId)) {
+      return -1;
+    }
+    // The feed row's filer name rides as an owner-pinned re-carry (the C_19/
+    // creator pattern): an absent re-carry is legal (the row degrades), a
+    // FORGED one is refused outright — the machine's owner set is the
+    // referee, and a wrong name buys nothing.
+    if (payload.submitter !== undefined) {
+      try { node.addORSet(CONTRIB_NAMES.owner(payload.claimId)); } catch (err) { /* declared by submit */ }
+      if (!isNonEmptyString(payload.submitter) || !state.setContains(CONTRIB_NAMES.owner(payload.claimId), payload.submitter)) {
+        return -1;
+      }
+    }
+    // The writes: the signer-tagged acceptance and the numeric companion the
+    // settle gate reads.
+    state.setAdd(CONTRIB_NAMES.accepted(payload.claimId), op.signerId, `accept:${op.signerId}`);
+    try { node.addRegister(CONTRIB_NAMES.acceptCount(payload.claimId), 0); } catch (err) { /* declared by submit */ }
+    state.setRegister(
+      CONTRIB_NAMES.acceptCount(payload.claimId),
+      (state.getRegister(CONTRIB_NAMES.acceptCount(payload.claimId)) || 0) + 1,
+      op.signerId
+    );
+    // The explanation record (invariant: every decision emits one). Tag
+    // unique per signer (CRABS dedupes setAdd by tag; one accept per signer
+    // makes the bare signer tag collision-free).
+    try { node.addORSet(CONTRIB_NAMES.explanations(payload.claimId)); } catch (err) { /* declared by submit */ }
+    const nowMs = config.getTimeMs ? config.getTimeMs() : Date.now();
+    const record = {
+      claimId: payload.claimId,
+      accepter: op.signerId,
+      ...(payload.submitter !== undefined ? { submitter: payload.submitter } : {}),
+      at: nowMs,
+    };
+    state.setAdd(CONTRIB_NAMES.explanations(payload.claimId), JSON.stringify(record), `accept:${op.signerId}`);
     return 0;
   };
 }
