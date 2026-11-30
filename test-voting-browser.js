@@ -2280,6 +2280,108 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   }
   console.log('SECOND ELECTION CYCLE: sync_roles applied and the post-cycle op accepted');
 
+  // --- The nurture arc (slice #6l, C_3 Empress) ---
+  // After an existing settled pair (the whole session's lifecycle arcs) a
+  // MENTOR declares nurture; the mentee's NEXT accepted settle pays the
+  // mentor's capped 25% share of the mentee's credited tally:
+  //   1. alice declares mentoring for iris (the /custodians Mentoring panel,
+  //      the Orientation panel's twin) + the feed row ("nurtures ... growth").
+  //   2. iris's fresh Recording claim settles accepted → alice's C_3 chip
+  //      EXACT: 25% of iris's live C_2 chip (match 1 × alpha 1 → base 1 →
+  //      the chip reads the live-computed 0.25).
+  //   3. iris's SECOND settle in the SAME round → the chip HOLDS (the pair's
+  //      once-per-round register caps the share; the settle still succeeds).
+  //   4. alice closes round 2 through the spine → iris's round-3 settle
+  //      re-shares against the then-live tally (the chip grows by 25% of the
+  //      re-read base).
+  const chipText = async (page, code) => {
+    const chip = page.locator(`#dim-tallies .tally:has-text("${code}")`);
+    for (let attempt = 0; attempt < 15; attempt++) {
+      if ((await chip.count()) > 0) return (await chip.textContent()).trim();
+      await page.waitForTimeout(1000);
+    }
+    return null;
+  };
+  const chipValue = (text) => text === null ? 0 : Number((text.split('—')[1] ?? '').trim());
+
+  console.log('NURTURE ARC: alice opens the Mentoring panel for', irisName);
+  await nav(alice.page, '/custodians');
+  const mentoringFlowLoc = alice.page.locator('.wizard-flow[data-flow-id="mentoring"]');
+  await mentoringFlowLoc.waitFor({ state: 'visible', timeout: 10000 });
+  const irisMentee = mentoringFlowLoc.locator(`.wizard-member[value="${irisName}"]`);
+  let irisMenteeOffered = false;
+  for (let attempt = 0; !irisMenteeOffered && attempt < 10; attempt++) {
+    irisMenteeOffered = (await irisMentee.count()) > 0;
+    if (!irisMenteeOffered) await alice.page.waitForTimeout(1000);
+  }
+  if (!irisMenteeOffered) {
+    throw new Error('The mentoring panel never offered iris (already mentored, or the eligibility read never caught up)');
+  }
+  let mentored = false;
+  for (let attempt = 0; !mentored && attempt < 10; attempt++) {
+    mentored = await completeFlow(alice.page, 'mentoring', { tickMember: irisName });
+    if (!mentored) await alice.page.waitForTimeout(1000);
+  }
+  if (!mentored) {
+    const statusBar = await alice.page.locator('#status').textContent();
+    throw new Error(`The mentoring declaration never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('MENTORING DECLARED:', aliceName, '→', irisName);
+
+  // The nurture feed row: 'X nurtures Y's growth'.
+  let nurtureRowSeen = false;
+  for (let attempt = 0; !nurtureRowSeen && attempt < 15; attempt++) {
+    await nav(alice.page, '/');
+    nurtureRowSeen = (await alice.page.locator(`.event-row:has-text("nurtures ${irisName}'s growth")`).count()) > 0;
+    if (!nurtureRowSeen) await alice.page.waitForTimeout(1000);
+  }
+  if (!nurtureRowSeen) throw new Error('The feed never showed the mentoring declaration row');
+  console.log('FEED ROW: nurtures', irisName);
+
+  // (2) iris's first nurtured record: a fresh Recording claim (C_2's
+  // single-verify v2 walk), june named as the cycle's verifier. Full arc
+  // driven by the standing helper (targeted submit → verify → settle).
+  const nurtureSummary1 = 'Nurture e2e demo I ' + Math.floor(Math.random() * 10000);
+  await runWizardCycle(iris, june, '2', nurtureSummary1, 'the nurtured record checks out', 'accepting the nurtured record');
+  const aliceC3AfterFirst = await chipText(alice.page, 'C_3');
+  const irisC2AfterFirst = await chipText(iris.page, 'C_2');
+  console.log('NURTURE TALLIES: alice', aliceC3AfterFirst, '| iris', irisC2AfterFirst);
+  const expectedFirst = `C_3 Nurturing — ${0.25 * chipValue(irisC2AfterFirst)}`;
+  if (aliceC3AfterFirst === null || aliceC3AfterFirst !== expectedFirst) {
+    throw new Error(`alice's C_3 chip should read '${expectedFirst}' (25% of iris's live C_2 ${irisC2AfterFirst}), got '${aliceC3AfterFirst}'`);
+  }
+
+  // (3) the SAME round's second record: karl verifies, iris settles — the
+  // settle succeeds (the pill flips) but the pair's once-per-round register
+  // keeps the chip standing.
+  const nurtureSummary2 = 'Nurture e2e demo II ' + Math.floor(Math.random() * 10000);
+  await runWizardCycle(iris, karl, '2', nurtureSummary2, 'the second nurtured record checks out too', 'accepting the second nurtured record');
+  const aliceC3AfterSecond = await chipText(alice.page, 'C_3');
+  const irisC2AfterSecond = await chipText(iris.page, 'C_2');
+  console.log('NURTURE CAP: alice', aliceC3AfterSecond, '| iris', irisC2AfterSecond);
+  if (aliceC3AfterSecond === null || aliceC3AfterSecond !== aliceC3AfterFirst) {
+    throw new Error(`alice's C_3 chip should hold '${aliceC3AfterFirst}' after the same-round second settle (the pair once-gate), got '${aliceC3AfterSecond}'`);
+  }
+
+  // (4) the NEXT round: alice closes round 2 through the spine; iris's
+  // round-3 record (lena verifies) re-shares — the chip grows by 25% of the
+  // then-live base (the re-share is exact, computed from the live chips).
+  console.log('Closing round 2 through the spine for the nurture re-share');
+  await runRoundSpineStep(alice, 'audit', 'phase-6l e2e audit note: fair against v1', 'fair', 'Audited');
+  await runRoundSpineStep(alice, 'reckon', 'phase-6l e2e reckon note: records settled', null, 'Reckoned');
+  await runRoundSpineStep(alice, 'publish', null, null, 'Open');
+  const nurtureSummary3 = 'Nurture e2e demo III ' + Math.floor(Math.random() * 10000);
+  await runWizardCycle(iris, lena, '2', nurtureSummary3, 'the round-three nurtured record checks out', 'accepting the round-three nurtured record');
+  const aliceC3BeforeThird = chipValue(aliceC3AfterSecond);
+  const irisC2AfterThird = await chipText(iris.page, 'C_2');
+  const aliceC3AfterThird = await chipText(alice.page, 'C_3');
+  console.log('NURTURE RE-SHARE: alice', aliceC3AfterThird, '| iris', irisC2AfterThird);
+  const expectedThird = `C_3 Nurturing — ${(aliceC3BeforeThird + 0.25 * chipValue(irisC2AfterThird))}`;
+  if (aliceC3AfterThird === null || aliceC3AfterThird !== expectedThird) {
+    throw new Error(`alice's C_3 chip should read '${expectedThird}' after the round-3 re-share (25% of iris's live C_2 ${irisC2AfterThird}), got '${aliceC3AfterThird}'`);
+  }
+  console.log('NURTURE ARC: declared, capped, cycle-gated');
+
   console.log('Smoke test passed');
   } catch (err) {
     // Dump per-page diagnostics so failures stay legible: the status bar
