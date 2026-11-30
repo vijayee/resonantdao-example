@@ -40,6 +40,9 @@ export const POLICIES = {
   // Orientation (slice #6d, C_17): every member may take up the guide's role
   // for the onboarding trail — the class line mirrors the other member ops.
   declare_orientation: 'role:member OR role:custodian',
+  // Mentoring (slice #6l, C_3): every member may declare themselves a mentor
+  // for another member — the class line mirrors the other member ops.
+  declare_mentoring: 'role:member OR role:custodian',
 } as const;
 
 export const STATE_NAMES = {
@@ -137,6 +140,18 @@ export const CONTRIB_NAMES = {
   oriented: (orientee: string) => `orient:${orientee}`,
   orientedBy: (orientee: string) => `orient:${orientee}:by`,
   firstProven: (member: string) => `prove:${member}:first`,
+  // C_3's registry (slice #6l): `mentoring(mentor)` is the per-mentor OR-set
+  // of that mentor's declared mentees — the PAIR once-guard reads its set
+  // (a mentor may nurture several distinct mentees; never the same mentee
+  // twice), and the settle hook pins the settle payload's re-carried mentor
+  // against it (the machine cannot enumerate OR-sets to FIND the mentor).
+  mentoring: (mentor: string) => `mentoring:${mentor}`,
+  // The nurture share's per-pair once-per-ROUND register (0→1): the settle
+  // hook stamps it when the pair's pin passes, so a second settle of the
+  // same pair inside one round still succeeds but re-pays nothing — the
+  // design's "capped/cycle-gated" terms machine-checked.
+  nurturePaid: (mentor: string, mentee: string, round: number) =>
+    `nurture:${mentor}:${mentee}:${round}`,
 } as const;
 
 export const ROUND_NAMES = {

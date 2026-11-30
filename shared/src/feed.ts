@@ -6,6 +6,7 @@ export type FeedEventType =
   | 'contribution_settled' | 'contribution_appealed'
   | 'verifiers_reassigned'
   | 'orientation_declared'
+  | 'mentoring_declared'
   | 'election_started' | 'election_finalized'
   | 'round_audited' | 'round_reckoned' | 'round_published';
 
@@ -32,6 +33,7 @@ export const CONSEQUENTIAL_OPS: ReadonlySet<string> = new Set([
   'submit_contribution', 'verify_contribution', 'settle_contribution', 'appeal_verdict',
   'reassign_verifiers',
   'declare_orientation',
+  'declare_mentoring',
   'start_election', 'finalize_election',
   'audit_round', 'reckon_round', 'complete_round',
 ]);
@@ -45,6 +47,7 @@ const OP_TO_EVENT: Record<string, FeedEventType> = {
   appeal_verdict: 'contribution_appealed',
   reassign_verifiers: 'verifiers_reassigned',
   declare_orientation: 'orientation_declared',
+  declare_mentoring: 'mentoring_declared',
   start_election: 'election_started',
   finalize_election: 'election_finalized',
   audit_round: 'round_audited',
@@ -141,6 +144,12 @@ export function feedEventFromOp(
       // the orientee.
       const orientee = typeof payload.orientee === 'string' ? payload.orientee : '';
       return { ...base, summary: `${signerId} runs orientation for ${orientee}`.trim() };
+    }
+    case 'declare_mentoring': {
+      // The mentoring declaration (slice #6l, C_3): the mentor's visible
+      // event — the mentor declares whose growth they nurture.
+      const mentee = typeof payload.mentee === 'string' ? payload.mentee : '';
+      return { ...base, summary: `${signerId} nurtures ${mentee}'s growth`.trim() };
     }
     case 'start_election':
       return {

@@ -37,6 +37,7 @@ import {
   makeCastRunoffVoteHandler,
   makeCompleteRoundHandler,
   makeCreateProposalHandler,
+  makeDeclareMentoringHandler,
   makeDeclareOrientationHandler,
   makeExecuteHandler,
   makeFinalizeElectionHandler,
@@ -163,6 +164,7 @@ export class BrowserDao {
     this.node.setPolicy('appeal_verdict', POLICIES.appeal_verdict);
     this.node.setPolicy('reassign_verifiers', POLICIES.reassign_verifiers);
     this.node.setPolicy('declare_orientation', POLICIES.declare_orientation);
+    this.node.setPolicy('declare_mentoring', POLICIES.declare_mentoring);
     this.node.setPolicy('audit_round', POLICIES.audit_round);
     this.node.setPolicy('reckon_round', POLICIES.reckon_round);
     this.node.setPolicy('complete_round', POLICIES.complete_round);
@@ -180,6 +182,7 @@ export class BrowserDao {
     this.node.registerHandlerJs('appeal_verdict', makeAppealVerdictHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('reassign_verifiers', makeReassignVerifiersHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('declare_orientation', makeDeclareOrientationHandler(this.node));
+    this.node.registerHandlerJs('declare_mentoring', makeDeclareMentoringHandler(this.node));
     this.node.registerHandlerJs('audit_round', makeAuditRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('reckon_round', makeReckonRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('complete_round', makeCompleteRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));

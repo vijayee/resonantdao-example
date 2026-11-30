@@ -35,12 +35,16 @@ export const DIMENSION_COUNT = 22 as const;
 // (discovery, slice #6h — the milestone shape with the OPTIONAL adoption
 // tie) and C_16 (crisis response, slice #6j — ONE dimension riding TWO
 // shapes: the detection pays nothing and is SIZED at its verify, the
-// response ties a verified-sized crisis and pays severity-scaled).
+// response ties a verified-sized crisis and pays severity-scaled). The
+// remaining embedded dims: C_0/C_11/C_17/C_4 (slices #6d/#6i/#6k — moments
+// the existing ops already machine-exist) and C_3 (slice #6l — the nurture
+// share: the mentor's tally reads the mentee's credited tallies at their
+// ACCEPTED settle; embedded like the rest, never a picker type).
 export const DIMENSIONS: DimensionDef[] = [
   { index: 0,  code: 'C_0',  name: 'Fool',       cls: 'Crossing',    implemented: true,  pickable: false },
   { index: 1,  code: 'C_1',  name: 'Magician',   cls: 'Building',    implemented: true,  pickable: true },
   { index: 2,  code: 'C_2',  name: 'Priestess',  cls: 'Recording',   implemented: true,  pickable: true },
-  { index: 3,  code: 'C_3',  name: 'Empress',    cls: 'Nurturing',   implemented: false, pickable: false },
+  { index: 3,  code: 'C_3',  name: 'Empress',    cls: 'Nurturing',   implemented: true,  pickable: false },
   { index: 4,  code: 'C_4',  name: 'Emperor',    cls: 'Structuring', implemented: true,  pickable: false },
   { index: 5,  code: 'C_5',  name: 'Hierophant', cls: 'Teaching',    implemented: true,  pickable: true },
   { index: 6,  code: 'C_6',  name: 'Lovers',     cls: 'Joining',     implemented: false, pickable: false },

@@ -143,9 +143,18 @@ describe('feed event builder', () => {
     expect(ev!.summary).toBe('alice runs orientation for bob');
   });
 
+  it('maps declare_mentoring to the nurture row (slice #6l — the mentor declares whose growth they nurture)', () => {
+    const ev = feedEventFromOp(
+      'declare_mentoring', 'alice',
+      JSON.stringify({ mentee: 'bob' }), 12000, 1, 22,
+    ) as FeedEvent;
+    expect(ev!.type).toBe('mentoring_declared');
+    expect(ev!.summary).toBe("alice nurtures bob's growth");
+  });
+
   it('declares exactly the consequential op set', () => {
     expect([...CONSEQUENTIAL_OPS].sort()).toEqual([
-      'appeal_verdict', 'audit_round', 'complete_round', 'create_proposal', 'declare_orientation', 'execute',
+      'appeal_verdict', 'audit_round', 'complete_round', 'create_proposal', 'declare_mentoring', 'declare_orientation', 'execute',
       'finalize_election', 'reassign_verifiers', 'reckon_round', 'settle_contribution',
       'start_election', 'submit_contribution', 'verify_contribution',
     ]);

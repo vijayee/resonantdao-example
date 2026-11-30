@@ -1,5 +1,5 @@
 import { HandlerState, HandlerOperation } from 'crabs-wasm';
-import { AddMemberPayload, AppealVerdictPayload, AuditRoundPayload, CastBallotPayload, CastRunoffVotePayload, CompleteRoundPayload, ContributionPayload, DeclareOrientationPayload, ExecutePayload, FinalizeElectionPayload, ProposalPayload, ProposalType, ReassignVerifiersPayload, ReckonRoundPayload, RemoveMemberPayload, SetCalibrationVersionPayload, SetRctAlphaPayload, SettleContributionPayload, StartElectionPayload, VerifyContributionPayload, VotePayload } from './types';
+import { AddMemberPayload, AppealVerdictPayload, AuditRoundPayload, CastBallotPayload, CastRunoffVotePayload, CompleteRoundPayload, ContributionPayload, DeclareMentoringPayload, DeclareOrientationPayload, ExecutePayload, FinalizeElectionPayload, ProposalPayload, ProposalType, ReassignVerifiersPayload, ReckonRoundPayload, RemoveMemberPayload, SetCalibrationVersionPayload, SetRctAlphaPayload, SettleContributionPayload, StartElectionPayload, VerifyContributionPayload, VotePayload } from './types';
 import {
   CALIBRATIONS, CHECK_NAMES, CONTRIB_NAMES, CUSTODIAN_SEATS, ELECTION_NAMES, RECIP_NAMES, RES_CONFIG, RES_NAMES, ROUND_NAMES, RCT_NAMES, RUNOFF_SUFFIX, runoffId, STATE_NAMES, TIMING, TOKEN_NAMES, VOTE_THRESHOLD,
 } from './policies';
@@ -1083,6 +1083,56 @@ export function makeSettleContributionHandler(
       calibrationVersion: CALIBRATION_VERSION,
     };
     state.setAdd(CONTRIB_NAMES.explanations(payload.contributionId), JSON.stringify(explanation), `settle:${op.signerId}`);
+
+    // THE NURTURE SHARE (slice #6l, C_3): an accepted settle of a declared
+    // mentee's work pays the MENTOR — a 25% share of the mentee's CREDITED
+    // tally for the record's dimensions. The #5-finding shape: the tally
+    // credits fired at the FINAL VERIFY, so the share READS the mentee's
+    // already-credited dimensionBalance registers RAW here (per-mille
+    // units — the raw/unset read is 0, so a dim the verify handler never
+    // credited contributes nothing) instead of re-deriving the delta. The
+    // base is those readings' LOGICAL sum; the mentor's delta rounds ONCE
+    // into per-mille register units (toRegisterUnits(base × 0.25)) and
+    // accumulates through the standing idiom (declare-first, raw prev,
+    // prev + toRegisterUnits(delta)). No $RES moves (tally-only — the
+    // nurture credit rides the mentor's C_3 dimension, never a bounty).
+    //
+    // The mentor's name RE-CARRIES on the settle payload (the
+    // creator/orientedBy pattern — the machine cannot enumerate the
+    // per-mentor `mentoring:` OR-sets to FIND the name) and the re-carry is
+    // NOT trusted: it must satisfy the declare-stamped registry set (a
+    // forged name credits nobody; the op's standing writes above are
+    // independent). A legacy settle without the dims re-carry has no record
+    // dims to read — no share. The share is ONCE-GATED per pair per ROUND
+    // (the nurturePaid register): stamped the moment the pin passes, so a
+    // second settle of the same pair in the same round still succeeds but
+    // re-pays nothing, and the NEXT round's settle re-shares against the
+    // then-live tallies.
+    if (isNonEmptyString(payload.mentor) && payload.dims !== undefined) {
+      const mentee = op.signerId;
+      try { node.addORSet(CONTRIB_NAMES.mentoring(payload.mentor)); } catch (err) { /* declared by declare_mentoring */ }
+      if (state.setContains(CONTRIB_NAMES.mentoring(payload.mentor), mentee)) {
+        const round = state.getRegister(ROUND_NAMES.current()) || 1;
+        const paidReg = CONTRIB_NAMES.nurturePaid(payload.mentor, mentee, round);
+        try { node.addRegister(paidReg, 0); } catch (err) { /* replay idempotence */ }
+        if ((state.getRegister(paidReg) || 0) !== 1) {
+          state.setRegister(paidReg, 1, op.signerId);
+          let rawSum = 0;
+          for (const dimKey of Object.keys(payload.dims)) {
+            rawSum += state.getRegister(CONTRIB_NAMES.dimensionBalance(mentee, Number(dimKey))) || 0;
+          }
+          // The round-to-per-mille point: 25% of the logical credited tally
+          // is rounded ONCE here — never read-scale-adjust-write cycles, so
+          // no rounding drift across rounds.
+          const share = toRegisterUnits(fromRegisterUnits(rawSum) * 0.25);
+          if (share > 0) {
+            const mentorTally = CONTRIB_NAMES.dimensionBalance(payload.mentor, 3);
+            try { node.addRegister(mentorTally, 0); } catch (err) { /* exists */ }
+            state.setRegister(mentorTally, (state.getRegister(mentorTally) || 0) + share, op.signerId);
+          }
+        }
+      }
+    }
     return 0;
   };
 }
@@ -1264,6 +1314,37 @@ export function makeDeclareOrientationHandler(
     }
     state.setRegister(onceReg, 1, op.signerId);
     state.setAdd(CONTRIB_NAMES.orientedBy(payload.orientee), op.signerId, `orient:${op.signerId}`);
+    return 0;
+  };
+}
+
+// Mentoring op 'declare_mentoring' (slice #6l, C_3): the MENTOR declares a
+// MENTEE — the nurture relation's visible event. The PAIR once-guard: a
+// mentor may nurture several DISTINCT mentees, but never the same mentee
+// twice (setContains on the per-mentor OR-set is the guard). The declare
+// stamps the mentee's name into `mentoring:${mentor}` — the registry the
+// settle hook later pins the settle payload's re-carried mentor against
+// (the machine cannot enumerate OR-sets, so names re-carry).
+export function makeDeclareMentoringHandler(
+  node: { addORSet(name: string): void },
+) {
+  return (state: HandlerState, op: HandlerOperation): number => {
+    const payload: DeclareMentoringPayload = JSON.parse(op.payload || '{}');
+    if (!isNonEmptyString(payload.mentee) || payload.mentee === op.signerId) {
+      return -1; // self-mentoring is not nurture
+    }
+    if (!state.setContains(STATE_NAMES.members, op.signerId) || !state.setContains(STATE_NAMES.members, payload.mentee)) {
+      return -1; // both parties must be members
+    }
+    // Declare-before-write (real wasm throws resource_not_found on undeclared
+    // writes; re-declare is a safe duplicate_operation) — the orientation
+    // registry's idiom.
+    try { node.addORSet(CONTRIB_NAMES.mentoring(op.signerId)); } catch (err) { /* exists */ }
+    if (state.setContains(CONTRIB_NAMES.mentoring(op.signerId), payload.mentee)) {
+      return -1; // the pair once-guard: this mentor already declared this mentee
+    }
+    // Tag unique per pair (CRABS dedupes setAdd by tag).
+    state.setAdd(CONTRIB_NAMES.mentoring(op.signerId), payload.mentee, `nurture:${op.signerId}:${payload.mentee}`);
     return 0;
   };
 }

@@ -89,6 +89,13 @@ export interface DeclareOrientationPayload {
   orientee: string;
 }
 
+// Mentoring (slice #6l, C_3): the MENTOR declares a MENTEE — the nurture
+// relation's visible event. The declare_mentoring op's payload —
+// mentor-signed (op.signerId is the mentor).
+export interface DeclareMentoringPayload {
+  mentee: string;
+}
+
 export interface SyncRolesPayload {
   custodians: string[];
   roleVersions: Record<string, number>; // total custodian-role mutations per user
@@ -212,6 +219,14 @@ export interface SettleContributionPayload {
   // verify payload's establish pattern). ABSENT = legacy positional check.
   dims?: Record<string, number>;
   schemaVersion?: string;
+  // The nurture-share re-carry (slice #6l, C_3): the mentee's declared
+  // MENTOR, re-carried by the client from the mentoring registry — the
+  // machine cannot enumerate the per-mentor `mentoring:` OR-sets to FIND the
+  // name (the C_19/creator re-carry pattern). The re-carry is NOT trusted:
+  // the handler pins it against the declare-stamped registry set (a forged
+  // name credits nobody; the op's standing effects are independent of it).
+  // Absent (or a non-mentor name) → no share.
+  mentor?: string;
 }
 
 export interface AppealVerdictPayload {
