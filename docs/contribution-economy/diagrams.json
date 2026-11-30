@@ -407,6 +407,7 @@
       "file": "bpmn/c06-lovers.bpmn",
       "title": "C_6 Lovers — Joint Builds",
       "badge": "proposed",
+      "live": true,
       "description": "Rewards genuine joint builds, with the shared credit split by proven share of the work.",
       "whoActs": [
         "A reviewer confirms it was a real joint build"
@@ -474,6 +475,7 @@
       "file": "bpmn/c08-strength.bpmn",
       "title": "C_8 Strength — Resolving",
       "badge": "specified",
+      "live": true,
       "description": "Rewards resolving a live dispute. The resolver must be neutral, the credit is sized by severity, and both sides must accept the resolution in writing.",
       "whoActs": [
         "A neutral resolver is picked and checked",
