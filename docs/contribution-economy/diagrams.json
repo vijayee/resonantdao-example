@@ -309,6 +309,7 @@
       "file": "bpmn/c03-empress.bpmn",
       "title": "C_3 Empress — Nurturing",
       "badge": "specified",
+      "live": true,
       "description": "Rewards helping someone else grow. The reward is a share of the mentee's accepted work, capped per mentee and paid once per round.",
       "whoActs": [
         "A reviewer confirms the mentee's work was accepted"
