@@ -38,6 +38,12 @@ export function contributionFacts(d: BrowserDao, entry: ContributionMirrorEntry,
     ...(d.getDefinedVerifiers(entry.record.contributionId, members).length > 0
       ? { verifiers: d.getDefinedVerifiers(entry.record.contributionId, members) }
       : {}),
+    // The multi-party acceptance read (slice #6n, C_8/C_6): the machine's
+    // required count + the known members whose signatures stand — absent on
+    // every ungated claim.
+    ...(d.getAcceptanceState(entry.record.contributionId, members).required > 0
+      ? { acceptance: d.getAcceptanceState(entry.record.contributionId, members) }
+      : {}),
   };
   return { schema, facts };
 }
@@ -367,7 +373,7 @@ export const useDaoStore = defineStore('dao', () => {
     evidenceFile: File | null,
     evidenceText: string,
     verifiers: string[] = [],
-    ties?: { recognized?: string; taught?: string; recordId?: string; proposalId?: string; crisisId?: string }
+    ties?: { recognized?: string; taught?: string; recordId?: string; proposalId?: string; crisisId?: string; partyA?: string; partyB?: string; jointWith?: string }
   ): Promise<string | null> {
     if (!dao.value || submitting.value) return null;
     submitting.value = true;
@@ -416,6 +422,11 @@ export const useDaoStore = defineStore('dao', () => {
         ...(dim === 9 && ties?.proposalId ? { proposalId: ties.proposalId } : {}),
         ...(dim === 16 && ties?.crisisId ? { crisisId: ties.crisisId } : {}),
         ...(dim === 12 && ties?.proposalId ? { proposalId: ties.proposalId } : {}),
+        // The multi-party ties (slice #6n): C_8's two disputants and C_6's
+        // co-builder ride their dims' payloads (both REQUIRED — the machine's
+        // submit gates mirror the pickers' exact counts).
+        ...(dim === 8 && ties ? { partyA: ties.partyA, partyB: ties.partyB } : {}),
+        ...(dim === 6 && ties?.jointWith ? { jointWith: ties.jointWith } : {}),
       };
       const bytes = await dao.value.submitContribution(username.value, payload);
       await serverClient.submitOp(bytesToBase64(bytes));
@@ -523,6 +534,20 @@ export const useDaoStore = defineStore('dao', () => {
       ...(entry.record.dims['16'] !== undefined && !entry.crisisId && input.severity !== undefined
         ? { severity: input.severity }
         : {}),
+      // The dispute resolution's sizing (slice #6n, C_8): the reviewer's
+      // severity rides the C_16 pattern exactly — required on the pass path
+      // (the machine's gate refuses a severity-less pass), stamped RAW at the
+      // final completing verify.
+      ...(entry.record.dims['8'] !== undefined && input.severity !== undefined
+        ? { severity: input.severity }
+        : {}),
+      // The joint-build re-carry (slice #6n, C_6): the co-builder's name
+      // rides the C_19/C_5 pattern (the machine cannot enumerate the joint
+      // OR-set), pinned against the submit-stamped joint set — the mirror
+      // never saw one → the payload key is dropped.
+      ...(entry.record.dims['6'] !== undefined && entry.jointWith
+        ? { jointWith: entry.jointWith }
+        : {}),
       // The orientation re-carry (slice #6d): absent when the submitter is
       // un-oriented or already proven — the hook is absent with it.
       ...(orientationRide ? { orientedBy: guide } : {}),
@@ -571,6 +596,14 @@ export const useDaoStore = defineStore('dao', () => {
         dims: entry.record.dims,
         schemaVersion: entry.record.schemaVersion ?? SCHEMA_VERSION,
         ...(mentor ? { mentor } : {}),
+        // The joint-build re-carry (slice #6n, C_6): the co-builder's name
+        // + the verified verdict's strongest harm (the same PoC trust class
+        // as the verifiers list) — the machine pins the name against the
+        // submit-stamped joint set and scales the even split by the harm.
+        // Absent on every other claim: no re-carry, no C_6 branch.
+        ...(entry.record.dims['6'] !== undefined
+          ? { jointWith: entry.jointWith, harm: entry.harm ?? ('none' as HarmVerdict) }
+          : {}),
       });
       await serverClient.submitOp(bytesToBase64(bytes));
       await safeExecuteRemote(bytes);
@@ -691,6 +724,35 @@ export const useDaoStore = defineStore('dao', () => {
       return true;
     } catch (err) {
       status.set(`Mentoring error: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      console.error(err);
+      return false;
+    } finally {
+      submitting.value = false;
+    }
+  }
+
+  // ---- acceptance op (slice #6n, C_8/C_6) ----
+
+  // The registered party's accept from the claim's lifecycle page: the
+  // boolean contract like every op — the embedded flow throws on false so the
+  // draft survives a failed submit. The gates (the party pin, the once-per-
+  // signer bar, the not-terminal check) live in the machine: a non-party or a
+  // repeat signature is a rejected op (surfaced as an error status, the
+  // submitting state cleared). The filer's name re-carries for the feed row
+  // (owner-pinned — a wrong name is a rejected op, not a wrong row).
+  async function acceptClaim(claimId: string, claimSubmitter: string): Promise<boolean> {
+    const d = dao.value;
+    if (!d || submitting.value) return false;
+    submitting.value = true;
+    try {
+      const bytes = await d.acceptClaim(username.value, { claimId, submitter: claimSubmitter });
+      await serverClient.submitOp(bytesToBase64(bytes));
+      await safeExecuteRemote(bytes);
+      status.set('Acceptance recorded.', 'success');
+      bump();
+      return true;
+    } catch (err) {
+      status.set(`Accept error: ${err instanceof Error ? err.message : String(err)}`, 'error');
       console.error(err);
       return false;
     } finally {
@@ -857,7 +919,7 @@ export const useDaoStore = defineStore('dao', () => {
     createProposal, vote, execute,
     startElection, castBallot, finalizeElection, castRunoffVote,
     submitContribution, verifyContribution, settleContribution, appealContribution, reassignVerifiers,
-    declareOrientation, declareMentoring,
+    declareOrientation, declareMentoring, acceptClaim,
     auditRound, reckonRound, completeRound, setRctAlpha, setCalibrationVersion,
     removeMember,
     evidenceSummary,

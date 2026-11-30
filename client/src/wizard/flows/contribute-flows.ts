@@ -14,12 +14,20 @@ import { claimTieSteps } from './claim-steps';
 // The verify turn's DYNAMIC step (slice #6j, C_16): on a DETECTION claim
 // (dims 16, no mirror crisisId) the reviewer must SIZE the crisis — a
 // choice step appended right after the verdict (the machine's pass gate
-// requires the payload's severity, and the stamp writes it RAW); a RESPONSE
-// claim's verify turn is byte-identical to every other claim's (the credit
-// reads the CRISIS's register — the response's verifier never re-sizes).
+// requires the payload's severity, and the stamp writes it RAW). Slice #6n's
+// C_8 rides the SAME step: the resolution's reviewer SIZES the dispute (the
+// machine's pass gate requires the severity, the stampVerify writes it RAW,
+// and the settle credit scales by it). A C_16 RESPONSE's verify turn is
+// byte-identical to every other claim's (the credit reads the CRISIS's
+// register — the response's verifier never re-sizes).
 export function verifyFlow(entry: ContributionMirrorEntry): FlowDefinition {
   const ds = useDaoStore();
   const isCrisisDetection = entry.record.dims['16'] !== undefined && !entry.crisisId;
+  const isDisputeResolution = entry.record.dims['8'] !== undefined;
+  const needsSizing = isCrisisDetection || isDisputeResolution;
+  const severityDesc = isDisputeResolution && !isCrisisDetection
+    ? (n: number) => `the resolution credit scales ×${(n * 0.5).toFixed(1)}`
+    : (n: number) => `the response credit scales ×${(n * 0.5).toFixed(1)}`;
   const steps: FlowStep[] = [
     {
       kind: 'choice', id: 'decision', title: 'Your verdict',
@@ -34,15 +42,16 @@ export function verifyFlow(entry: ContributionMirrorEntry): FlowDefinition {
       kind: 'choice', id: 'severity', title: 'How severe?',
       options: [1, 2, 3, 4, 5].map((n) => ({
         value: String(n), label: `Severity ${n}`,
-        desc: `the response credit scales ×${(n * 0.5).toFixed(1)}`,
+        desc: severityDesc(n),
       })),
     },
     { kind: 'text', id: 'reason', title: 'Written reason', placeholder: 'What did you check? (recorded permanently)' },
     { kind: 'review' },
   ];
-  // The crisis-detection walk carries the sizing step; every other verify
-  // turn drops it (the spread's absence IS the absence rendering itself).
-  const flowSteps = isCrisisDetection
+  // The sizing walks (the crisis DETECTION, the dispute RESOLUTION) carry the
+  // severity step; every other verify turn drops it (the spread's absence IS
+  // the absence rendering itself).
+  const flowSteps = needsSizing
     ? steps
     : steps.filter((s) => s.kind !== 'choice' || s.id !== 'severity');
   return {
@@ -51,7 +60,7 @@ export function verifyFlow(entry: ContributionMirrorEntry): FlowDefinition {
     steps: flowSteps,
     reviewSummary: (a) => [
       `Verdict: ${a.decision}`,
-      ...(isCrisisDetection && a.severity ? [`Severity: ${a.severity}`] : []),
+      ...(needsSizing && a.severity ? [`Severity: ${a.severity}`] : []),
       `Reason: ${(a.reason ?? '').trim()}`,
     ],
     submit: async (a) => {
@@ -59,7 +68,7 @@ export function verifyFlow(entry: ContributionMirrorEntry): FlowDefinition {
         pass: a.decision !== 'no',
         harm: (a.decision === 'yes-harm' ? 'reduced' : a.decision === 'voided' ? 'voided' : 'none') as HarmVerdict,
         reason: (a.reason ?? '').trim(),
-        severity: isCrisisDetection && a.severity ? Number(a.severity) : undefined,
+        severity: needsSizing && a.severity ? Number(a.severity) : undefined,
       });
       if (!ok) throw new Error('The verification did not record — check the message below the page.');
     },
@@ -117,6 +126,8 @@ const DIM_DESCS: Record<number, string> = {
   9: 'discovered something real — the milestone walk plus an optional tie to an executed decision of yours, worth a +5 $RES adoption bonus',
   16: 'stabilize a verified crisis — the response credit scales with its verified severity (pick nothing to report one, which earns nothing but a verified sizing)',
   12: 'a reframe that flips a real decision — the decision’s leader must move after you file',
+  8: 'resolve a dispute between two members — both disputants must sign their acceptance, the reviewer sizes the severity, and the credit scales with it',
+  6: 'build something with a co-author — their acceptance gates the settlement, and the credit splits evenly',
 };
 
 export function dimensionOptions(): Array<{ value: string; label: string; desc: string }> {
@@ -197,8 +208,11 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
         // EXCEPT the milestone carve (slice #6g): a multi-verify-step
         // schema's pair rule keys per-verify-STEP, so a pair whose history
         // is already consumed still offers (the machine accepts it; the
-        // single-verify schemas keep the standing screen).
-        options: eligibleVerifierOptions(ds, milestoneClaimDim(a.dim)),
+        // single-verify schemas keep the standing screen). Slice #6n's C_8
+        // adds the NEUTRALITY screen: the named disputants never offer as
+        // the resolution's reviewer (the machine's verify belt mirrors it).
+        options: eligibleVerifierOptions(ds, milestoneClaimDim(a.dim))
+          .filter((m) => Number(a.dim) !== 8 || (m !== (a.partyA ?? '') && m !== (a.partyB ?? ''))),
         count: () => schemaForDims({ [Number(a.dim ?? '2')]: 1 }).steps.find((s) => s.op === 'verify_contribution')!.requirement.count,
       },
       { kind: 'text', id: 'summary', title: 'Describe it', placeholder: 'What did you make or record?' },
@@ -235,7 +249,15 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
                 // raw id rides the payload as `proposalId` (the machine's
                 // snapshot at submit pins it).
                 ? { proposalId: (a.reframe ?? '').trim() || undefined }
-                : undefined;
+                : dim === 8
+                  // The TWO disputants (slice #6n): the resolution's party
+                  // payload — both REQUIRED (the machine's gate mirrors the
+                  // exact counts).
+                  ? { partyA: (a.partyA ?? '').trim(), partyB: (a.partyB ?? '').trim() }
+                  : dim === 6
+                    // The co-builder (slice #6n): the joint build's tie.
+                    ? { jointWith: (a.jointWith ?? '').trim() }
+                    : undefined;
       const id = await ds.submitContribution((a.summary ?? '').trim(), dim, files?.['evidence'] ?? null, (a.evidence ?? '').trim(), named, ties);
       if (!id) throw new Error('The contribution did not record — check the message below the page.');
       onSubmitted(id);
@@ -252,7 +274,7 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
 // emptiness is the absence rendering itself.
 function claimReviewLines(ds: ReturnType<typeof useDaoStore>, a: FlowAnswers): string[] {
   const dim = Number(a.dim);
-  if (dim !== 19 && dim !== 5 && dim !== 9 && dim !== 16 && dim !== 12) return [];
+  if (dim !== 19 && dim !== 5 && dim !== 9 && dim !== 16 && dim !== 12 && dim !== 8 && dim !== 6) return [];
   void ds.tick;
   const lines: string[] = [];
   if (a.recognized) lines.push(`Recognized: ${a.recognized}`);
@@ -276,6 +298,14 @@ function claimReviewLines(ds: ReturnType<typeof useDaoStore>, a: FlowAnswers): s
     // mirror — the raw id rides along the same way.
     const reframe = (ds.dao?.getProposals() ?? []).find((p) => p.proposalId === a.reframe);
     lines.push(`Tied decision: ${reframe ? `"${reframe.title}" (${a.reframe})` : a.reframe}`);
+  }
+  if (dim === 8) {
+    // The disputant pair (slice #6n): the resolution's parties by name.
+    lines.push(`Disputants: ${a.partyA} & ${a.partyB}`);
+  }
+  if (dim === 6) {
+    // The co-builder (slice #6n): the joint build's partner by name.
+    lines.push(`Joint with: ${a.jointWith}`);
   }
   return lines;
 }

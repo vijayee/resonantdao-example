@@ -222,4 +222,43 @@ describe('claimTieSteps — the claim flows walk their ties per the dim answer',
     expect((dry[0] as Extract<FlowStep, { kind: 'choice' }>).options).toEqual([]);
     expect(validateStep(dry[0], {})).not.toBeNull();
   });
+  it('C_8 gains the TWO disputant picks (slice #6n): the second pick screens the first — the neutrality shape', () => {
+    // The resolver names BOTH disputants before the reviewers pick: two
+    // count-1 members steps (the payload's partyA/partyB), and the SECOND
+    // pick re-reads per the first answer (the C_5 record-pick dynamic) so a
+    // disputant is never offered twice and never equals the resolver.
+    const steps = claimTieSteps(8, {}, world);
+    expect(steps).toHaveLength(2);
+    const partyA = memberStep(steps[0], 'partyA');
+    const partyB = memberStep(steps[1], 'partyB');
+    expect([partyA.options, partyB.options]).toEqual([['bob', 'carol'], ['bob', 'carol']]);
+    // The DYNAMIC screen: with bob picked first, the second pick offers
+    // exactly carol.
+    const after = claimTieSteps(8, { partyA: 'bob' }, world);
+    const partyBAfter = memberStep(after[1], 'partyB');
+    expect(memberStep(after[0], 'partyA').options).toEqual(['bob', 'carol']);
+    expect(partyBAfter.options).toEqual(['carol']);
+    // The count gates: exactly one disputant per pick.
+    expect(validateStep(partyA, {})).not.toBeNull();
+    expect(validateStep(partyA, { partyA: 'bob' })).toBeNull();
+    expect(validateStep(partyB, { partyA: 'bob', partyB: 'carol' })).toBeNull();
+    // A members-pool exhaustion (only one non-self member) leaves the second
+    // pick empty and Next unpassable — the machine's distinct-parties gate
+    // mirrors it.
+    const duo = claimTieSteps(8, { partyA: 'bob' }, world);
+    expect(memberStep(duo[1], 'partyB').options).toEqual(['carol']);
+    const solo = claimTieSteps(8, { partyA: 'bob' }, { ...world, members: ['alice', 'bob'] });
+    expect(memberStep(solo[1], 'partyB').options).toEqual([]);
+    expect(validateStep(memberStep(solo[1], 'partyB'), { partyA: 'bob' })).not.toBeNull();
+  });
+
+  it('C_6 gains the ONE co-builder pick (slice #6n): members minus self, count 1', () => {
+    const steps = claimTieSteps(6, {}, world);
+    expect(steps).toHaveLength(1);
+    const joint = memberStep(steps[0], 'jointWith');
+    expect(joint.options).toEqual(['bob', 'carol']);
+    expect(joint.count).toBe(1);
+    expect(validateStep(joint, {})).not.toBeNull();
+    expect(validateStep(joint, { jointWith: 'carol' })).toBeNull();
+  });
 });

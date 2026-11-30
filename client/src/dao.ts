@@ -88,6 +88,13 @@ export interface ContributionMirrorEntry {
   // `crisisId`). The verify flow re-carries it (the crisisTie pin); on a
   // DETECTION the verify flow instead requires the reviewer's severity.
   crisisId?: string;
+  // The multi-party ties (slice #6n): C_8's two disputants (the payload's
+  // partyA/partyB — participation, the neutrality screen, the accept flow's
+  // universe) and C_6's co-builder (the jointWith re-carry on the verify AND
+  // the settle payloads — the joint pin). Absent on every other claim.
+  partyA?: string;
+  partyB?: string;
+  jointWith?: string;
 }
 
 export class BrowserDao {
@@ -479,6 +486,12 @@ export class BrowserDao {
           ...(payload.recordId ? { recordIdTie: payload.recordId } : {}),
           ...(payload.proposalId ? { proposalTie: payload.proposalId } : {}),
           ...(payload.crisisId ? { crisisId: payload.crisisId } : {}),
+          // The multi-party ties (slice #6n): parsed like every tie above —
+          // the store's verify/settle flows re-carry them and the machine
+          // pins them against the submit-stamped sets.
+          ...(payload.partyA ? { partyA: payload.partyA } : {}),
+          ...(payload.partyB ? { partyB: payload.partyB } : {}),
+          ...(payload.jointWith ? { jointWith: payload.jointWith } : {}),
         });
       }
       return;
@@ -766,6 +779,28 @@ export class BrowserDao {
       .filter((m) => m && m !== this.walletUser)
       .filter((m) => this.getMentor(m, members) === null)
       .sort();
+  }
+
+  // ---- Acceptance (slice #6n, C_8/C_6) ----
+
+  // The signed read: TRUE once this member's acceptance stands in the
+  // claim's accepted OR-set (the once-per-signer signatures).
+  isAccepted(claimId: string, member: string): boolean {
+    return this.node.setContains(CONTRIB_NAMES.accepted(claimId), member);
+  }
+
+  // The acceptance registry read (the waiting lines' + the accept flow's
+  // facts): the required-acceptance count (the rule's submit stamp; 0 =
+  // ungated — every pre-#6n claim) and the KNOWN members whose signatures
+  // stand (the browser wasm cannot enumerate an OR-set, so the server-pushed
+  // member list filtered by setContains is the read — the same traversal
+  // getDefinedVerifiers uses). The per-party trace is exact for the two-party
+  // designs: the client enumerates members, the machine holds the truth.
+  getAcceptanceState(claimId: string, members: string[]): { acceptedBy: string[]; required: number } {
+    const required = this.node.getRegister(CONTRIB_NAMES.requiredAcceptCount(claimId)) || 0;
+    if (required <= 0) return { acceptedBy: [], required: 0 };
+    const acceptedBy = members.filter((m) => m && this.node.setContains(CONTRIB_NAMES.accepted(claimId), m));
+    return { acceptedBy, required };
   }
 
   getCurrentRound(): number {

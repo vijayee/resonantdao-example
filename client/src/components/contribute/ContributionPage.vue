@@ -14,6 +14,14 @@
         @flow-close="onFlowClose"
       />
       <div v-if="harmReceipt" class="lc-harm">{{ harmReceipt }}</div>
+      <div v-if="acceptAvailable" class="lc-accept">
+        <WizardFlow
+          :key="'accept'"
+          :flow="acceptFlow!"
+          :target-id="entry.record.contributionId"
+          @close="onAcceptClose"
+        />
+      </div>
       <div v-if="!model.appealed && model.outcome === 'rejected' && entry.submitter === ds.username && !appealUsed" class="lc-appeal">
         <WizardFlow
           :key="'appeal'"
@@ -108,6 +116,49 @@ const pageFlow = computed(() => composed.value!.pageFlow);
 const resume = computed(() => composed.value!.resume);
 
 const appealFlow = computed(() => (entry.value ? appealFlowFactory(entry.value) : null));
+
+// ---- Accept (slice #6n, C_8/C_6): the registered PARTY's mini confirm flow.
+
+function onAcceptClose() {
+  // The shell cleared the draft; the tick re-derives the available flow (a
+  // recorded acceptance unmounts it through the once-read below).
+}
+
+// Mounts for a viewer NAMED by the claim's own payload who has not signed
+// yet, while the claim is still pending (the machine's terminal check is the
+// belt): C_8's disputants and C_6's co-author. The dispute resolution's
+// reviewer is deliberately NOT here — sizing is their only vote.
+const acceptAvailable = computed(() => {
+  void ds.tick;
+  const e = entry.value; const d = ds.dao;
+  if (!e || !d || !ds.username) return false;
+  if (d.getContributionStatus(e.record.contributionId) !== 'pending') return false;
+  const isParty = (e.record.dims['8'] !== undefined && (e.partyA === ds.username || e.partyB === ds.username))
+    || (e.record.dims['6'] !== undefined && e.jointWith === ds.username);
+  if (!isParty) return false;
+  return !d.isAccepted(e.record.contributionId, ds.username);
+});
+
+const acceptFlow = computed(() => {
+  const e = entry.value; if (!e) return null;
+  const line = e.record.dims['8'] !== undefined
+    ? 'You are a named disputant — your acceptance is one of the signatures this resolution settles on.'
+    : 'You are the co-author — your acceptance is the signature this joint build settles on.';
+  return {
+    id: 'accept', title: `Accept — "${e.record.summary}"`,
+    steps: [
+      { kind: 'review' as const },
+    ],
+    reviewSummary: () => [
+      line,
+      'Accepting records your signature in the machine; the settlement turn remains the filer’s.',
+    ],
+    submit: async () => {
+      const ok = await ds.acceptClaim(e.record.contributionId, e.submitter);
+      if (!ok) throw new Error('The acceptance did not record — check the message below the page.');
+    },
+  } as FlowDefinition;
+});
 // The raw once-guard register: an appeal survives re-review, so after an
 // appealed contribution is RE-rejected the handler bars a second appeal —
 // the retired card hid its button here, and this page must not render a
@@ -243,6 +294,7 @@ async function loadEvidence() {
 
 <style scoped>
 .lc-denial { padding: var(--space-6); text-align: center; }
+.lc-accept { margin-top: var(--space-3); }
 .lc-appeal { margin-top: var(--space-3); }
 .lc-reassign { margin-top: var(--space-3); }
 .lc-harm { color: var(--amber); font-size: .8125rem; }

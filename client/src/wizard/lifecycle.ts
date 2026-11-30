@@ -61,11 +61,38 @@ function verifyAnnotations(entry: ContributionMirrorEntry, feedEvents: FeedEvent
 
 // Targeted verification makes the actor DETERMINATE (protocol state!) —
 // waiting names the remaining named verifiers; legacy keeps the role text.
+// The multi-party acceptance (slice #6n, C_8/C_6): the settle turn of an
+// acceptance-gated claim reads the FACTS' acceptance registry (the store's
+// known-members read over the machine's accepted OR-set + the required count)
+// — the parties' signature progress renders as the phase's waiting line, and
+// every signature standing falls back to the submitter role text (the settle
+// turn is the filer's).
+function acceptanceText(facts: ContributionFacts): string | undefined {
+  const acceptance = facts.acceptance;
+  if (!acceptance || acceptance.required <= 0) {
+    return undefined;
+  }
+  const signed = acceptance.acceptedBy.length;
+  if (signed >= acceptance.required) {
+    return WAITING_TEXT.settle; // the signatures stand — the settle turn itself remains
+  }
+  if (acceptance.required === 1) {
+    return "awaiting the co-author's acceptance";
+  }
+  return signed === 0
+    ? "awaiting both parties' acceptance — none yet"
+    : `awaiting both parties' acceptance — ${acceptance.acceptedBy.join(' & ')} accepted`;
+}
+
 function waitingText(step: WizardStep, facts: ContributionFacts, entry: ContributionMirrorEntry): string {
   if (step.stepId === 'verify' && facts.verifiers && facts.verifiers.length > 0) {
     const verified = entry.verifiers ?? [];
     const remaining = facts.verifiers.filter((v) => !verified.includes(v));
     return remaining.length > 0 ? `awaiting ${remaining.join(' & ')}` : 'awaiting a verification';
+  }
+  if (step.stepId === 'settle') {
+    const waiting = acceptanceText(facts);
+    if (waiting) return waiting;
   }
   return WAITING_TEXT[step.stepId] ?? 'awaiting the next step';
 }
@@ -140,6 +167,11 @@ export function isParticipant(
     || entry.settledBy === viewer
     || entry.appealedBy === viewer;
   if (acted) return true;
+  // The acceptance PARTIES (slice #6n, C_8/C_6) are named by the claim
+  // payload itself — the disputants and the co-author must reach the
+  // lifecycle page to sign their acceptance (the signing TIMING is the
+  // machine's; this is reachability only).
+  if (viewer === entry.partyA || viewer === entry.partyB || viewer === entry.jointWith) return true;
   if (viewerIsCustodian) return true;
   const wm = wizardModel(schema, facts, viewer, viewerIsCustodian);
   const current = wm.steps[wm.currentStepIndex];

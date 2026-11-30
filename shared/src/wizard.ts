@@ -8,6 +8,14 @@ export interface ContributionFacts {
   done: Record<string, number>; // stepId -> completed requirements
   submitter: string;
   verifiers?: string[];         // the NAMED verifier assignment; empty/absent = untargeted (legacy class rule)
+  // The multi-party acceptance read (slice #6n, C_8/C_6): the machine's
+  // numeric registry (requiredAcceptCount > 0 = acceptance-gated) and the
+  // known members whose signatures stand in the accepted set. Absent on every
+  // ungated claim — the waiting lines carry the legacy role text then.
+  acceptance?: {
+    acceptedBy: string[];
+    required: number;
+  };
 }
 
 export type StepState = 'complete' | 'current' | 'locked';

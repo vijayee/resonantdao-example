@@ -42,6 +42,13 @@ import { FlowStep } from '../types';
 //     (the creator rides the proposalCreators mirror). An empty decision
 //     world leaves Next unpassable — the machine's submit gate mirrors it
 //     (a nonexistent tie is -1).
+//   - C_8 (slice #6n): TWO disputant picks (partyA/partyB, each count 1,
+//     members minus self) — and the SECOND re-reads per the first answer
+//     (the C_5 record-pick dynamic): a member already named as partyA is
+//     never offered again, so the disputants can never collide on the picker
+//     (the machine's distinctness gate mirrors it).
+//   - C_6 (slice #6n): the ONE co-builder pick (the jointWith tie — members
+//     minus self, count 1; the machine's ≠-filer gate mirrors the screen).
 // The exact count-1 members picks are the flow's validation (Choose exactly
 // 1); EMPTY options leave Next unpassable — the machine's gate mirrors it
 // (EXCEPT a count-0 members step: exactly 0 is the valid pick there).
@@ -56,7 +63,7 @@ export interface ClaimTieWorld {
 
 export function claimTieSteps(
   dim: number,
-  answers: { taught?: string },
+  answers: { taught?: string; partyA?: string },
   world: ClaimTieWorld
 ): FlowStep[] {
   const nonSelf = world.members.filter((m) => m && m !== world.username).sort();
@@ -130,6 +137,36 @@ export function claimTieSteps(
           value: p.id,
           label: p.creator ? `${p.title} — by ${p.creator}` : p.title,
         })),
+      },
+    ];
+  }
+  if (dim === 8) {
+    // The TWO disputant picks (slice #6n): the first pick offers the non-self
+    // members; the second re-reads per the first answer — the named partyA is
+    // screened out, so the resolvent pair never collides on the picker (the
+    // machine's distinct-parties gate mirrors it).
+    const pool = nonSelf.filter((m) => m !== answers.partyA);
+    return [
+      {
+        kind: 'members' as const, id: 'partyA', title: 'Who is the first disputant?',
+        options: nonSelf,
+        count: 1,
+      },
+      {
+        kind: 'members' as const, id: 'partyB', title: 'Who is the other disputant?',
+        options: pool,
+        count: 1,
+      },
+    ];
+  }
+  if (dim === 6) {
+    // The co-builder pick (slice #6n): members minus self — the joint build's
+    // ≠-filer gate, mirrored by the picker exactly.
+    return [
+      {
+        kind: 'members' as const, id: 'jointWith', title: 'Who builds this with you?',
+        options: nonSelf,
+        count: 1,
       },
     ];
   }

@@ -164,6 +164,44 @@ describe('lifecycleModel', () => {
   });
 });
 
+  describe('the multi-party acceptance lines (slice #6n: C_8 + C_6)', () => {
+    const c8 = SCHEMAS.get(8)!;
+    const c6 = SCHEMAS.get(6)!;
+    const atSettle = (done: Record<string, number>) => facts(2, done);
+    const disputeEntry = entry({ dims: { '8': 1 } } as Partial<ContributionMirrorEntry>);
+    const jointEntry = entry({ dims: { '6': 1 } } as Partial<ContributionMirrorEntry>);
+
+    it('a C_8 settlement at step-wait renders the acceptance count from the facts (none yet / one)', () => {
+      // The settle gate's machine truth rides the FACTS (the store's
+      // acceptance read) — the pure model never enumerates OR-sets itself.
+      // None yet:
+      const noneFacts = { ...atSettle({ submit: 1, verify: 1 }), acceptance: { acceptedBy: [] as string[], required: 2 } };
+      const none = lifecycleModel(c8, noneFacts, disputeEntry, 'bob', false, []);
+      expect(none.phases[2].state).toBe('current');
+      expect(none.phases[2].mayAct).toBe(false);
+      expect(none.phases[2].waitingOn).toBe("awaiting both parties' acceptance — none yet");
+      // One signed:
+      const oneFacts = { ...atSettle({ submit: 1, verify: 1 }), acceptance: { acceptedBy: ['carol'], required: 2 } };
+      const one = lifecycleModel(c8, oneFacts, disputeEntry, 'bob', false, []);
+      expect(one.phases[2].waitingOn).toBe("awaiting both parties' acceptance — carol accepted");
+    });
+
+    it('with every required signature standing the settle line falls back to the submitter role text', () => {
+      const bothFacts = { ...atSettle({ submit: 1, verify: 1 }), acceptance: { acceptedBy: ['carol', 'eve'], required: 2 } };
+      const both = lifecycleModel(c8, bothFacts, disputeEntry, 'bob', false, []);
+      expect(both.phases[2].waitingOn).toMatch(/submitter/i);
+    });
+
+    it('a C_6 joint build names the CO-AUTHOR (the required count is 1)', () => {
+      const coFacts = { ...atSettle({ submit: 1, verify: 1 }), acceptance: { acceptedBy: [] as string[], required: 1 } };
+      const co = lifecycleModel(c6, coFacts, jointEntry, 'bob', false, []);
+      expect(co.phases[2].waitingOn).toBe("awaiting the co-author's acceptance");
+      const doneFacts = { ...atSettle({ submit: 1, verify: 1 }), acceptance: { acceptedBy: ['carol'], required: 1 } };
+      const done = lifecycleModel(c6, doneFacts, jointEntry, 'bob', false, []);
+      expect(done.phases[2].waitingOn).toMatch(/submitter/i);
+    });
+  });
+
 describe('isParticipant', () => {
   const factsOpen = facts(1, { submit: 1 });
   it('submitter is always a participant', () => {
@@ -179,5 +217,16 @@ describe('isParticipant', () => {
     expect(isParticipant(entry({ verifiers: ['bob'] } as Partial<ContributionMirrorEntry>), 'bob', false, schema, settled)).toBe(true);
     expect(isParticipant(entry(), 'dave', false, schema, settled)).toBe(false);
     expect(isParticipant(entry(), 'dave', false, schema, factsOpen)).toBe(true); // dave may STILL act (eligible verifier class)
+  });
+  it('an acceptance PARTY is a claim participant from the start (slice #6n)', () => {
+    // The disputants (C_8) and the co-author (C_6) are named by the claim
+    // payload — they must reach the lifecycle page to sign their acceptance,
+    // at every phase (the tie names them, the machine enforces the timing).
+    const settled = facts(3, { submit: 1, verify: 1, settle: 1 }, 1);
+    expect(isParticipant(entry({ partyA: 'carol' } as Partial<ContributionMirrorEntry>), 'carol', false, schema, settled)).toBe(true);
+    expect(isParticipant(entry({ partyB: 'eve' } as Partial<ContributionMirrorEntry>), 'eve', false, schema, settled)).toBe(true);
+    expect(isParticipant(entry({ jointWith: 'carol' } as Partial<ContributionMirrorEntry>), 'carol', false, schema, settled)).toBe(true);
+    // An unnamed outsider stays out at a terminal step (the standing rule).
+    expect(isParticipant(entry({ partyA: 'carol' } as Partial<ContributionMirrorEntry>), 'dave', false, schema, settled)).toBe(false);
   });
 });
