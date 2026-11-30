@@ -2421,6 +2421,18 @@ export function makeAuditRoundHandler(
     try { node.addRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 11), 0); } catch (err) { /* exists */ }
     const prevTally = state.getRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 11)) || 0;
     state.setRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 11), prevTally + toRegisterUnits(delta), op.signerId);
+
+    // The fair-cycle credit (slice #6o, C_10): the wheel turns ONLY on the
+    // fair close (the block above's exact idiom, one handler over, gated on
+    // the same payload.fair the stage write consumed). An unfair close
+    // records the round's debt and retries — the retry is the designed
+    // recovery, so it earns NOTHING on the wheel.
+    if (payload.fair) {
+      const wheelDelta = dimensionDeltaFor(10, 1) * alphaFor(10);
+      try { node.addRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 10), 0); } catch (err) { /* exists */ }
+      const prevWheelTally = state.getRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 10)) || 0;
+      state.setRegister(CONTRIB_NAMES.dimensionBalance(op.signerId, 10), prevWheelTally + toRegisterUnits(wheelDelta), op.signerId);
+    }
     return 0;
   };
 }

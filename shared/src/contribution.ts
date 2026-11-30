@@ -43,7 +43,9 @@ export const DIMENSION_COUNT = 22 as const;
 // remaining embedded dims: C_0/C_11/C_17/C_4 (slices #6d/#6i/#6k — moments
 // the existing ops already machine-exist) and C_3 (slice #6l — the nurture
 // share: the mentor's tally reads the mentee's credited tallies at their
-// ACCEPTED settle; embedded like the rest, never a picker type).
+// ACCEPTED settle; embedded like the rest, never a picker type) and C_10
+// (slice #6o — the fair-cycle credit: the audit driver's tally, credited on
+// the FAIR close only — an unfair one records the round debt and retries).
 export const DIMENSIONS: DimensionDef[] = [
   { index: 0,  code: 'C_0',  name: 'Fool',       cls: 'Crossing',    implemented: true,  pickable: false },
   { index: 1,  code: 'C_1',  name: 'Magician',   cls: 'Building',    implemented: true,  pickable: true },
@@ -55,7 +57,7 @@ export const DIMENSIONS: DimensionDef[] = [
   { index: 7,  code: 'C_7',  name: 'Chariot',    cls: 'Driving',     implemented: true,  pickable: true },
   { index: 8,  code: 'C_8',  name: 'Strength',   cls: 'Resolving',   implemented: true,  pickable: true },
   { index: 9,  code: 'C_9',  name: 'Hermit',     cls: 'Discovering', implemented: true,  pickable: true },
-  { index: 10, code: 'C_10', name: 'Wheel',      cls: 'Cycling',     implemented: false, pickable: false },
+  { index: 10, code: 'C_10', name: 'Wheel',      cls: 'Cycling',     implemented: true,  pickable: false },
   { index: 11, code: 'C_11', name: 'Justice',    cls: 'Weighing',    implemented: true,  pickable: false },
   { index: 12, code: 'C_12', name: 'Hanged Man', cls: 'Re-seeing',   implemented: true,  pickable: true },
   { index: 13, code: 'C_13', name: 'Death',      cls: 'Ending',      implemented: false, pickable: false },

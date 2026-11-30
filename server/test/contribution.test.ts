@@ -37,8 +37,11 @@ describe('contribution registry', () => {
     // Slice #6n: C_8 and C_6 join as the MULTI-PARTY pair (the dispute
     // resolution and the joint build — both settle only on signed
     // acceptances via the generic accept_claim op).
+    // Slice #6o: C_10 joins as the fair-cycle credit (embedded on the audit
+    // op — the driving member's tally, fair-gated: only a FAIR close turns
+    // the wheel; never pickable).
     const implemented = DIMENSIONS.filter((d) => d.implemented).map((d) => d.index);
-    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 15, 16, 17, 18, 19, 20, 21]);
+    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21]);
   });
 
   it('marks pickable only the claimable dims — C_1, C_2, C_19, C_5, C_15, C_7, C_9, C_16, C_12, C_8, C_6 (C_18 is implemented but NOT pickable)', () => {
