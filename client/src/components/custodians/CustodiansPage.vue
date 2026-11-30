@@ -67,6 +67,20 @@
         <p v-else class="muted">{{ orientationDeadEnd }}</p>
       </div>
     </Panel>
+
+    <Panel number="06" kicker="Mentoring">
+      <div id="mentoring" class="orientation">
+        <template v-if="mentoringOptions.length > 0">
+          <WizardFlow
+            :key="`mentoring-${mentoringSeq}`"
+            :flow="mentoringFlow"
+            target-id=""
+            @close="onMentoringClosed"
+          />
+        </template>
+        <p v-else class="muted">{{ mentoringDeadEnd }}</p>
+      </div>
+    </Panel>
   </div>
 </template>
 
@@ -145,6 +159,45 @@ const orientationFlow = computed<FlowDefinition>(() => ({
 }));
 function onOrientationClosed() {
   orientationSeq.value += 1;
+}
+
+// ---- Mentoring (slice #6l, C_3): the mentor declares whose growth they
+// ---- nurture; the mentee's accepted settle pays the mentor's share. The
+// ---- orientation panel's twin (members pick count 1 → review); the
+// ---- single-mentor read screens the candidates, so an already-mentored
+// ---- member leaves every mentor's list.
+const mentoringSeq = ref(0);
+const mentoringOptions = computed(() => {
+  void ds.tick;
+  if (!ds.dao || !ds.username) return [];
+  return ds.dao.eligibleMentees(ds.members);
+});
+// The visible dead-end: distinguish "the DAO is young" from "everyone is
+// already mentored" — an honest line for each.
+const mentoringDeadEnd = computed(() => {
+  void ds.tick;
+  const others = ds.members.filter((m) => m !== ds.username).length;
+  if (others === 0) return 'No other members yet — mentees appear here as members join.';
+  return 'No eligible mentees right now — every other member is already mentored.';
+});
+const mentoringFlow = computed<FlowDefinition>(() => ({
+  id: 'mentoring',
+  title: 'Declare mentoring',
+  steps: [
+    {
+      kind: 'members', id: 'mentee', title: 'Who do you nurture?',
+      options: mentoringOptions.value, count: 1,
+    },
+    { kind: 'review' },
+  ],
+  reviewSummary: (a: FlowAnswers) => [`Nurturing: ${(a.mentee ?? '').trim()}`],
+  submit: async (a: FlowAnswers) => {
+    const ok = await ds.declareMentoring((a.mentee ?? '').trim());
+    if (!ok) throw new Error('The mentoring declaration did not record — check the message below the page.');
+  },
+}));
+function onMentoringClosed() {
+  mentoringSeq.value += 1;
 }
 </script>
 

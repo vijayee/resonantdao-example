@@ -14,6 +14,7 @@ import {
   CompleteRoundPayload,
   AppealVerdictPayload,
   ContributionPayload,
+  DeclareMentoringPayload,
   DeclareOrientationPayload,
   ExecutePayload,
   FinalizeElectionPayload,
@@ -267,6 +268,12 @@ export class BrowserDao {
   // onboarding trail's visible event; first-wins lives in the handler.
   async declareOrientation(userId: string, payload: DeclareOrientationPayload): Promise<Uint8Array> {
     return this.signAndSerialize('declare_orientation', userId, JSON.stringify(payload));
+  }
+
+  // Mentoring (slice #6l, C_3): the mentor declares a mentee — the nurture
+  // relation's visible event; the pair once-guard lives in the handler.
+  async declareMentoring(userId: string, payload: DeclareMentoringPayload): Promise<Uint8Array> {
+    return this.signAndSerialize('declare_mentoring', userId, JSON.stringify(payload));
   }
 
   async auditRound(userId: string, payload: AuditRoundPayload): Promise<Uint8Array> {
@@ -713,6 +720,37 @@ export class BrowserDao {
     return members
       .filter((m) => m && m !== this.walletUser)
       .filter((m) => (this.node.getRegister(CONTRIB_NAMES.oriented(m)) || 0) !== 1)
+      .sort();
+  }
+
+  // ---- Mentoring (slice #6l, C_3) ----
+
+  // The pair read: TRUE when this mentor/mentee pair is declared (the
+  // declare op's OR-set stamps are the machine's registry).
+  isMentoring(mentor: string, mentee: string): boolean {
+    return this.node.setContains(CONTRIB_NAMES.mentoring(mentor), mentee);
+  }
+
+  // The mentee's declared mentor: the browser wasm cannot enumerate an
+  // OR-set, so the server-pushed member list filtered by setContains is the
+  // read (the same traversal getOrientationGuide uses) — null when the
+  // mentee is un-mentored. The single-mentor design means the FIRST found
+  // is the one; the settle flow re-carries this name (the machine pins it).
+  getMentor(mentee: string, members: string[]): string | null {
+    for (const m of members) {
+      if (m && this.node.setContains(CONTRIB_NAMES.mentoring(m), mentee)) return m;
+    }
+    return null;
+  }
+
+  // The panel's candidates: members minus self minus every member who
+  // ALREADY carries a declared mentor — the single-mentor-per-mentee design
+  // screened client-side (the machine's pair once-guard cannot enumerate
+  // the other mentors' sets; the member scan can).
+  eligibleMentees(members: string[]): string[] {
+    return members
+      .filter((m) => m && m !== this.walletUser)
+      .filter((m) => this.getMentor(m, members) === null)
       .sort();
   }
 

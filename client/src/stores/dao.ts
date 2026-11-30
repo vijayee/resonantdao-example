@@ -547,6 +547,13 @@ export const useDaoStore = defineStore('dao', () => {
     }
     submitting.value = true;
     try {
+      // The nurture-share re-carry (slice #6l, C_3): the mentee's declared
+      // mentor rides the settle payload — the machine cannot enumerate the
+      // per-mentor `mentoring:` OR-sets to FIND the name, so the accessor's
+      // member-scan result re-carries and the handler machine-pins it (an
+      // un-mentored submitter simply carries no field; the settle's standing
+      // effects are independent of it either way).
+      const mentor = d.getMentor(entry.submitter, members.value);
       const bytes = await d.settleContribution(username.value, {
         contributionId: entry.record.contributionId,
         submitter: entry.submitter,
@@ -557,6 +564,7 @@ export const useDaoStore = defineStore('dao', () => {
         // handler locates it from these fields.
         dims: entry.record.dims,
         schemaVersion: entry.record.schemaVersion ?? SCHEMA_VERSION,
+        ...(mentor ? { mentor } : {}),
       });
       await serverClient.submitOp(bytesToBase64(bytes));
       await safeExecuteRemote(bytes);
@@ -650,6 +658,33 @@ export const useDaoStore = defineStore('dao', () => {
       return true;
     } catch (err) {
       status.set(`Orientation error: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      console.error(err);
+      return false;
+    } finally {
+      submitting.value = false;
+    }
+  }
+
+  // ---- mentoring op (slice #6l, C_3) ----
+
+  // The mentor's declare from the /custodians Mentoring panel: the boolean
+  // contract like every op — the panel's flow throws on false so the draft
+  // survives a failed submit. The pair once-guard lives in the machine: a
+  // re-declare of an already-declared pair is a rejected op (surfaced as an
+  // error status, the submitting state cleared).
+  async function declareMentoring(mentee: string): Promise<boolean> {
+    const d = dao.value;
+    if (!d || submitting.value || mentee === username.value) return false;
+    submitting.value = true;
+    try {
+      const bytes = await d.declareMentoring(username.value, { mentee });
+      await serverClient.submitOp(bytesToBase64(bytes));
+      await safeExecuteRemote(bytes);
+      status.set(`Mentoring declared — you nurture ${mentee}'s growth.`, 'success');
+      bump();
+      return true;
+    } catch (err) {
+      status.set(`Mentoring error: ${err instanceof Error ? err.message : String(err)}`, 'error');
       console.error(err);
       return false;
     } finally {
@@ -816,7 +851,7 @@ export const useDaoStore = defineStore('dao', () => {
     createProposal, vote, execute,
     startElection, castBallot, finalizeElection, castRunoffVote,
     submitContribution, verifyContribution, settleContribution, appealContribution, reassignVerifiers,
-    declareOrientation,
+    declareOrientation, declareMentoring,
     auditRound, reckonRound, completeRound, setRctAlpha, setCalibrationVersion,
     removeMember,
     evidenceSummary,
