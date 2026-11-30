@@ -31,8 +31,11 @@ export const DIMENSION_COUNT = 22 as const;
 // C_18 (verifying — embedded only), C_19 (recognition, slice #6a), C_5
 // (teaching, slice #6e — the claim-gate map's first other-shape), C_15
 // (exposure, slice #6f — the corroboration shape), C_7 (driving's
-// milestone claim, slice #6g — the two-verify-step shape) and C_9
-// (discovery, slice #6h — the milestone shape with the OPTIONAL adoption tie).
+// milestone claim, slice #6g — the two-verify-step shape), C_9
+// (discovery, slice #6h — the milestone shape with the OPTIONAL adoption
+// tie) and C_16 (crisis response, slice #6j — ONE dimension riding TWO
+// shapes: the detection pays nothing and is SIZED at its verify, the
+// response ties a verified-sized crisis and pays severity-scaled).
 export const DIMENSIONS: DimensionDef[] = [
   { index: 0,  code: 'C_0',  name: 'Fool',       cls: 'Crossing',    implemented: true,  pickable: false },
   { index: 1,  code: 'C_1',  name: 'Magician',   cls: 'Building',    implemented: true,  pickable: true },
@@ -50,7 +53,7 @@ export const DIMENSIONS: DimensionDef[] = [
   { index: 13, code: 'C_13', name: 'Death',      cls: 'Ending',      implemented: false, pickable: false },
   { index: 14, code: 'C_14', name: 'Temperance', cls: 'Balancing',   implemented: false, pickable: false },
   { index: 15, code: 'C_15', name: 'Devil',      cls: 'Exposing',    implemented: true,  pickable: true },
-  { index: 16, code: 'C_16', name: 'Tower',      cls: 'Responding',  implemented: false, pickable: false },
+  { index: 16, code: 'C_16', name: 'Tower',      cls: 'Responding',  implemented: true,  pickable: true },
   { index: 17, code: 'C_17', name: 'Star',       cls: 'Meaning',     implemented: true,  pickable: false },
   { index: 18, code: 'C_18', name: 'Moon',       cls: 'Verifying',   implemented: true,  pickable: false },
   { index: 19, code: 'C_19', name: 'Sun',        cls: 'Celebrating', implemented: true,  pickable: true },
@@ -236,7 +239,7 @@ export const DEFAULT_SCHEMA: DimensionSchema = {
 };
 
 export const SCHEMAS: Map<number, DimensionSchema> = new Map();
-for (const dimIndex of [1, 2, 5, 7, 9, 15, 18, 19]) {
+for (const dimIndex of [1, 2, 5, 7, 9, 15, 16, 18, 19]) {
   SCHEMAS.set(dimIndex, {
     dimIndex,
     schemaVersion: SCHEMA_VERSION,
@@ -314,6 +317,20 @@ export const HARM_REDUCE_FACTOR = 0.5 as const;
 export function isValidHarm(harm: unknown): harm is HarmVerdict | undefined {
   return harm === undefined || harm === 'none' || harm === 'reduced' || harm === 'voided';
 }
+
+// The crisis SEVERITY (slice #6j, C_16): the reviewer's 1..5 sizing of a
+// verified crisis — the verify payload's integer, stamped RAW (the register's
+// own unit, never per-mille-scaled: the reads read it raw). Absent is legal
+// (the response shape carries no severity); PRESENT values must be integers
+// in range — invalid ones are rejected outright, never defaulted silently
+// (the harm-verdict pattern).
+export function isValidSeverity(severity: unknown): severity is number {
+  return typeof severity === 'number' && Number.isInteger(severity) && severity >= 1 && severity <= 5;
+}
+
+// The response credit's sizing scale is severity × 0.5 (severity 1 → ×0.5 …
+// 5 → ×2.5; severity 3 → ×1.5 per the plan's T-B contract) — it lives with
+// the creditScale hook in handlers.ts, which reads the register RAW.
 
 // --- Per-mille register encoding ---
 // Real CRABS registers are integer-only (BigInt backing: setRegister(0.5)

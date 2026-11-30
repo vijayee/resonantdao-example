@@ -113,6 +113,15 @@ export const CONTRIB_NAMES = {
   // verify payload re-carries the id and the gate requires it in HERE (a
   // forged re-carry dies all-or-nothing). A no-tie claim stamps nothing.
   adoptedTie: (contributionId: string) => `contrib:${contributionId}:adopt`,
+  // C_16's ties (crisis response, slice #6j): `crisisSeverity(id)` is the
+  // crisis's severity REGISTER — stamped at the DETECTION's final verify with
+  // the reviewer's RAW integer 1..5 (no per-mille scaling: the reads read it
+  // raw; 0 = un-sized, the truth the response's submit gate machine-reads).
+  // `crisisTie(id)` is the RESPONSE's tie OR-set (the crisis id stamped at
+  // submit, the pin the verify gate reads the re-carry against — the C_19
+  // pattern). The two shapes distinguish on the payload's `crisisId` field.
+  crisisTie: (contributionId: string) => `contrib:${contributionId}:crisis`,
+  crisisSeverity: (contributionId: string) => `contrib:${contributionId}:sev`,
   // C_17 Star (slice #6d): the orientation registry. `oriented(orientee)` is
   // the per-orientee once-register (0→1 — the FIRST orientation wins; the
   // panel reads it per candidate), `orientedBy(orientee)` holds the winning

@@ -110,6 +110,13 @@ export interface ContributionPayload {
   // gate later checks the re-carry against. A no-tie claim walks the deep-work
   // path only (no bonus).
   proposalId?: string;
+  // The CRISES tie (slice #6j, C_16): set ONLY on the C_16 RESPONSE claims —
+  // the tied crisis id (CONTRIB_NAMES.crisisTie in the handlers' docs). The
+  // payload's two shapes distinguish on this field's presence: present →
+  // the response (the tied crisis must EXIST and carry its machine-stamped
+  // severity register — a VERIFIED-SIZED detection); absent → the detection
+  // (a plain claim, submittable by any member, credited to no one).
+  crisisId?: string;
 }
 
 // Recognition claims (slice #6a, C_19): a ContributionPayload whose
@@ -160,6 +167,14 @@ export interface VerifyContributionPayload {
   // against the declare-stamped registry (a mismatched name is a forged
   // guide: -1). Absent on every other verify — the hook is absent with it.
   orientedBy?: string; // the submitter's orientation guide (from the registry stamp)
+  // The crisis tie (slice #6j, C_16): re-carried on the verify payload for
+  // the C_16 RESPONSE claims only — the C_19/C_5 pattern (the machine cannot
+  // enumerate the claim's tie OR-set, so the crisis id rides the payload),
+  // pinned against the claim's submit-stamped crisisTie set (a mismatched or
+  // forged id is -1). Its PRESENCE drives the C_16 gate's two-shape dispatch:
+  // carried → the response's pin; absent → the detection's severity
+  // requirement. Absent on every other dimension.
+  crisisId?: string; // the tied (verified-sized) crisis
   // The adopted-decision tie (slice #6h, C_9): re-carried on the verify
   // payload — the C_19/C_5 pattern (the machine cannot enumerate the claim's
   // tie OR-sets, so the proposal id rides the payload), pinned against the
@@ -167,6 +182,14 @@ export interface VerifyContributionPayload {
   // Absent on every other dimension, and absent on the NO-TIE discovery
   // claims (the bonus is the tie's, not the walk's).
   proposalId?: string; // the claim's adopted (EXECUTED) proposal
+  // The crisis SEVERITY (slice #6j, C_16): re-carried on the verify payload
+  // for the C_16 DETECTION claims only — the reviewer's 1..5 sizing of the
+  // crisis, stamped RAW into the crisis severity register at the final
+  // completing pass. A pass WITHOUT it is -1 (the reviewer must size the
+  // crisis); a RESPONSE carry of this field is pointless (the credit reads
+  // the CRISIS's register, never the payload's) and an invalid value is
+  // rejected outright, never defaulted silently.
+  severity?: number; // the reviewer's sizing: an integer 1..5 (raw register unit)
 }
 
 export interface SettleContributionPayload {

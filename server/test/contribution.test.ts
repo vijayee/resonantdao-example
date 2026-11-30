@@ -26,25 +26,26 @@ describe('contribution registry', () => {
     // Slice #6i: C_0 (the first-crossing credit), C_11 (the fairness-audit
     // credit), C_17 (the orientation guide's credit) and the C_20/C_21 spine
     // credits are all machine rules now — every one EMBEDDED (never pickable:
-    // they surface through the flows they belong to).
+    // they surface through the flows they belong to). Slice #6j: C_16 joins
+    // as the crisis chain's claim dim (the two-shape crisis/response walk).
     const implemented = DIMENSIONS.filter((d) => d.implemented).map((d) => d.index);
-    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 5, 7, 9, 11, 15, 17, 18, 19, 20, 21]);
+    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 5, 7, 9, 11, 15, 16, 17, 18, 19, 20, 21]);
   });
 
-  it('marks pickable only the claimable dims — C_1, C_2, C_19, C_5, C_15, C_7, C_9 (C_18 is implemented but NOT pickable)', () => {
+  it('marks pickable only the claimable dims — C_1, C_2, C_19, C_5, C_15, C_7, C_9, C_16 (C_18 is implemented but NOT pickable)', () => {
     // implemented = submittable machine rules; pickable = surfaces as a claim
     // type in the picker. C_18 is implemented (its rule is live) but NOT
     // pickable — embedded rules surface through the flows they belong to.
-    expect([...DIMENSIONS].filter((d) => d.pickable).map((d) => d.index)).toEqual([1, 2, 5, 7, 9, 15, 19]);
+    expect([...DIMENSIONS].filter((d) => d.pickable).map((d) => d.index)).toEqual([1, 2, 5, 7, 9, 15, 16, 19]);
   });
 
-  it('derives the picker claim list (implemented ∧ schema-wired ∧ pickable) — C_15/C_7/C_9 join C_19/C_5, C_18 absent', () => {
+  it('derives the picker claim list (implemented ∧ schema-wired ∧ pickable) — C_15/C_7/C_9/C_16 join C_19/C_5, C_18 absent', () => {
     // The factory filter is contribute-flows.ts dimensionOptions()'s exact
     // derivation, asserted against the registry so a registry change that
     // flips the picker's menu fails here (the store-tick'd derivation runs
     // in the browser; the registry predicate is what it filters by).
     const pickerDims = [...DIMENSIONS.filter((d) => d.implemented && SCHEMAS.has(d.index) && d.pickable)].map((d) => d.index);
-    expect(pickerDims).toEqual([1, 2, 5, 7, 9, 15, 19]);
+    expect(pickerDims).toEqual([1, 2, 5, 7, 9, 15, 16, 19]);
   });
 
   describe('isValidDims', () => {

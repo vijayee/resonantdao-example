@@ -10,7 +10,7 @@ import {
 } from './round';
 import {
   CALIBRATION_VERSION, DIMENSION_COUNT, SCHEMA_VERSION, KNOWN_SCHEMA_VERSIONS, dimensionDeltaFor,
-  fromRegisterUnits, harmFactorFor, isValidDims, isValidHarm, paymentFor, schemaForRecord,
+  fromRegisterUnits, harmFactorFor, isValidDims, isValidHarm, isValidSeverity, paymentFor, schemaForRecord,
   strongestHarm, toRegisterUnits, validateEvidenceRef,
   STATUS_ACCEPTED, STATUS_APPEALED, STATUS_PENDING, STATUS_REJECTED,
 } from './contribution';
@@ -74,6 +74,17 @@ interface ClaimNode {
 //     through the $RES idiom (declare-first balance register, raw prev,
 //     prev + toRegisterUnits(bonus)) and records itself in the explanation
 //     record's payments. Absent on every rule without a bonus.
+//   - creditScale (slice #6j, C_16): the OPTIONAL extra factor the claim's
+//     tally credit scales by at its final completion — the hook the fixed
+//     match × alpha × harmFactor product cannot express (C_16's response
+//     credit reads the TIED crisis's severity register, a value outside the
+//     payload). Default 1 — every pre-#6j rule is byte-identical.
+//   - stampVerify (slice #6j, C_16): the OPTIONAL state stamp fired at the
+//     claim's final completing verify, BEFORE the credit loop's continue —
+//     the write the credit path cannot express because the rule may credit
+//     nothing (C_16's detection: the reviewer SIZES the crisis into the
+//     severity register, the filer earns no tally). Absent on every rule
+//     without such a stamp (byte-identical for C_19/C_5/C_7/C_9/C_15).
 // C_19's inline blocks (slice #6a) refactored INTO this map — behavior
 // identical for C_19 (its contracts stay byte-green). The next claim types
 // (C_15's corroboration etc.) design onto this map, not around it.
@@ -96,6 +107,17 @@ interface ClaimRule {
     payments: Record<string, number>,
     signerId: string
   ): void;
+  // THE CREDIT SCALE (slice #6j, C_16): an OPTIONAL extra factor the claim's
+  // tally credit multiplies by (default 1 when absent). Reads machine state
+  // OUTSIDE the payload (C_16: the tied crisis's severity register) — the
+  // fixed match × alpha × harmFactor product cannot express it.
+  creditScale?(state: HandlerState, payload: VerifyContributionPayload): number;
+  // THE VERIFY STAMP (slice #6j, C_16): an OPTIONAL machine stamp fired at
+  // the claim's final completing verify, before the credit path's early
+  // continue — a write the credit path cannot express because the rule may
+  // credit nothing (the detection's severity register). Runs AFTER the
+  // pass-path gate above, so the state it stamps is gate-validated.
+  stampVerify?(node: ClaimNode, state: HandlerState, payload: VerifyContributionPayload, signerId: string): void;
 }
 
 const CLAIM_RULES: Record<number, ClaimRule> = {
@@ -311,6 +333,89 @@ const CLAIM_RULES: Record<number, ClaimRule> = {
       payments[payload.submitter] = (payments[payload.submitter] ?? 0) + RES_CONFIG.adoptionBonus;
     },
   },
+  // C_16 Tower (slice #6j): ONE dimension riding TWO claim shapes —
+  // dispatched on the payload's `crisisId` presence at EVERY hook (no shape
+  // ambiguity: undefined = the detection, anything else must validate as a
+  // response tie or die).
+  //
+  // The DETECTION (no crisisId): reporting a live crisis. The filer earns
+  // NOTHING ("spotting one earns nothing" — causation stays unmachineable,
+  // we simply pay nothing) — the claim's purpose is to be VERIFIED, at which
+  // its reviewer SIZES the crisis: the verify payload's `severity` (an
+  // integer 1..5, required on every pass — a REJECT never sizes) stamps the
+  // RAW integer into the crisis severity register at the final completing
+  // pass (the stampVerify hook; the register's 0 = un-sized).
+  //
+  // The RESPONSE (crisisId carried): stabilizing the crisis. The submit gate
+  // requires it to be a REAL contribution whose severity register the
+  // machine already stamps — a VERIFIED-SIZED detection (only a 16-detection's
+  // final verify writes that register a nonzero value, so the set register
+  // carries the dims-16 ∧ verified-sized truth in ONE read; a lagging
+  // replica reads 0 and rejects honestly). The verify gate is the C_19-style
+  // pin against the submit-stamped crisisTie set (the tied crisis's ACCEPTED
+  // status is NOT required — the sizing register is the machine's truth,
+  // whatever the lifecycle's later steps say). On the final completing pass
+  // the FILER's C_16 tally gains match × alpha × (severity × 0.5) ×
+  // harmFactor (the standing harm term, the C_19 pattern) — the creditScale
+  // hook reads the crisis's RAW register; dropping the re-carry dispatches
+  // the detection shape at every hook, so it can only forfeit the credit.
+  // No $RES moves on either shape (the classification dim pays no bounty;
+  // the tally and the severity stamp are the whole write set).
+  16: {
+    submitOk: (state, payload) => {
+      const crisisId = payload.crisisId;
+      if (crisisId === undefined) {
+        return true; // the DETECTION shape: the plain member's walk
+      }
+      // The RESPONSE shape: the tie must be a real, machine-sized crisis.
+      return (
+        isNonEmptyString(crisisId) &&
+        state.setContains(STATE_NAMES.contributions, crisisId) &&
+        (state.getRegister(CONTRIB_NAMES.crisisSeverity(crisisId)) || 0) > 0
+      );
+    },
+    tieSets: (contributionId) => [CONTRIB_NAMES.crisisTie(contributionId)],
+    stamp: (state, payload, signerId) => {
+      if (!isNonEmptyString(payload.crisisId)) {
+        return; // the detection stamps nothing
+      }
+      state.setAdd(CONTRIB_NAMES.crisisTie(payload.contributionId), payload.crisisId, `submit:crisis:${signerId}`);
+    },
+    verifyGate: (node, state, payload) => {
+      if (isNonEmptyString(payload.crisisId)) {
+        // RESPONSE: the re-carry is pinned against the submit-stamped tie
+        // set (declare-first per the real-wasm idiom — a lagging replica's
+        // re-declare is a safe duplicate_operation).
+        try { node.addORSet(CONTRIB_NAMES.crisisTie(payload.contributionId)); } catch (err) { /* exists */ }
+        return state.setContains(CONTRIB_NAMES.crisisTie(payload.contributionId), payload.crisisId);
+      }
+      // DETECTION: a pass SIZES the crisis — the payload must carry the
+      // reviewer's severity. Invalid values die outright at the handler's
+      // top-level validation; here the presence is the gate (a REJECT never
+      // reaches — the gate runs on the pass path only).
+      return isValidSeverity(payload.severity);
+    },
+    creditTarget: (payload) => (isNonEmptyString(payload.crisisId) ? payload.submitter : undefined),
+    creditDim: 16,
+    creditScale: (state, payload) => {
+      // The severity-scaled credit: the TIED crisis's verified severity, read
+      // RAW (severity 1..5 → ×0.5..×2.5), never the payload's carry. An
+      // un-carried id (the detection dispatch) scales 0 — unreachable for a
+      // credited target, defensible here.
+      const raw = isNonEmptyString(payload.crisisId)
+        ? state.getRegister(CONTRIB_NAMES.crisisSeverity(payload.crisisId)) || 0
+        : 0;
+      return raw * 0.5;
+    },
+    stampVerify: (node, state, payload, signerId) => {
+      if (isNonEmptyString(payload.crisisId)) {
+        return; // the response sizes nothing — only a detection is sized
+      }
+      const sevReg = CONTRIB_NAMES.crisisSeverity(payload.contributionId);
+      try { node.addRegister(sevReg, 0); } catch (err) { /* exists */ }
+      state.setRegister(sevReg, payload.severity as number, signerId);
+    },
+  },
 };
 
 // Every schema starts with a submit step whose op is 'submit_contribution',
@@ -390,6 +495,12 @@ export function makeSubmitContributionHandler(
     try { node.addORSet(CONTRIB_NAMES.verifiers(payload.contributionId)); } catch (err) { /* ignore duplicate */ }
     try { node.addORSet(CONTRIB_NAMES.owner(payload.contributionId)); } catch (err) { /* ignore duplicate */ }
     try { node.addRegister(CONTRIB_NAMES.verifierCount(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
+    // C_16's severity register (slice #6j): declared for EVERY contribution —
+    // the response's submit gate and credit read the CRISIS's register, and
+    // the write site is the detection's final verify. The 0 initial is the
+    // machine's "un-sized" state (only a 16-detection's completing pass
+    // writes the RAW severity; nothing else ever writes here).
+    try { node.addRegister(CONTRIB_NAMES.crisisSeverity(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
     state.setAdd(CONTRIB_NAMES.owner(payload.contributionId), op.signerId, `submit:owner:${op.signerId}`);
     const verifyStep = schema.steps.find((s) => s.op === 'verify_contribution')!;
     try { node.addRegister(CONTRIB_NAMES.verifyCount(payload.contributionId), verifyStep.requirement.count); } catch (err) { /* ignore duplicate */ }
@@ -470,6 +581,12 @@ export function makeVerifyContributionHandler(
       // outright, never defaulted silently.
       !isValidHarm(payload.harm) ||
       !isValidHarm(payload.priorHarm) ||
+      // C_16's crisis severity (slice #6j): when present it must be the
+      // reviewer's integer 1..5 — invalid values are rejected outright,
+      // never defaulted silently (the harm-verdict pattern); ABSENT is legal
+      // (the response shape carries none, and the detection's gate below
+      // requires it on the pass path only).
+      (payload.severity !== undefined && !isValidSeverity(payload.severity)) ||
       payload.submitter === op.signerId
     ) {
       return -1;
@@ -766,16 +883,26 @@ export function makeVerifyContributionHandler(
         if (rule === undefined) {
           continue;
         }
+        // The verify-stamp hook (slice #6j, C_16): a rule's OPTIONAL stamp at
+        // its final completing verify, fired BEFORE the credit path's early
+        // continue — the write the credit path cannot express because the
+        // rule may credit nothing (the detection's severity register). A rule
+        // without the hook is untouched (byte-identical for every pre-#6j
+        // claim).
+        rule.stampVerify?.(node, state, payload, op.signerId);
         const creditTo = rule.creditTarget(payload);
         if (!creditTo) {
           continue;
         }
         const creditTally = CONTRIB_NAMES.dimensionBalance(creditTo, rule.creditDim);
         try { node.addRegister(creditTally, 0); } catch (err) { /* ignore duplicate */ }
+        // The credit scale (slice #6j, C_16): a rule's OPTIONAL extra factor
+        // — default 1 (every pre-#6j rule's product is byte-identical).
+        const creditScale = rule.creditScale ? rule.creditScale(state, payload) : 1;
         state.setRegister(
           creditTally,
           (state.getRegister(creditTally) || 0) +
-            toRegisterUnits(dimensionDeltaFor(rule.creditDim, payload.dims[dimKey]) * alphaFor(rule.creditDim) * harmFactor),
+            toRegisterUnits(dimensionDeltaFor(rule.creditDim, payload.dims[dimKey]) * alphaFor(rule.creditDim) * harmFactor * creditScale),
           op.signerId
         );
         // The BONUS HOOK (slice #6h, C_9): a rule's optional flat $RES side
