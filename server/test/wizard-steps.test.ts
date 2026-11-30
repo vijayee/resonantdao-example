@@ -110,6 +110,7 @@ describe('claimTieSteps — the claim flows walk their ties per the dim answer',
       { id: 'r-carol-1', submitter: 'carol' },
     ],
     executedProposals: ['p-mine', 'p-theirs'],
+    sizedCrises: ['c-sized'],
   };
 
   it('C_19 keeps its two picks: the recognized member (non-self) + the recognizer’s OWN accepted records', () => {
@@ -172,5 +173,27 @@ describe('claimTieSteps — the claim flows walk their ties per the dim answer',
     // With options present the machine gate mirrors the pick: exactly 1.
     expect(validateStep(adopt, {})).not.toBeNull();
     expect(validateStep(adopt, { adopt: 'p-mine' })).toBeNull();
+  });
+
+  it('C_16 gains the crisis pick: the VERIFIED-SIZED crises of any member, count 0|1 — the detection/reponse shape (slice #6j)', () => {
+    // The options are the machine-sized 16-detections (their raw ids — the
+    // review line maps them through the mirror, the established LOW-cosmetic
+    // pattern): the ids of ANY member's sized crises (the tie is memberless).
+    const sized = claimTieSteps(16, {}, world);
+    expect(sized).toHaveLength(1);
+    const crisis = memberStep(sized[0], 'crisis');
+    expect(crisis.options).toEqual(['c-sized']);
+    expect(crisis.count).toBe(1);
+    // The DETECTION path (the dynamic 0|1): with NO sized crisis the step
+    // validates EXACTLY 0 — Next passes without a pick, the plain detection
+    // walk (the machine mirrors it: a detection's crisisId is simply absent).
+    const dry = claimTieSteps(16, {}, { ...world, sizedCrises: [] });
+    const dryCrisis = memberStep(dry[0], 'crisis');
+    expect(dryCrisis.options).toEqual([]);
+    expect(dryCrisis.count).toBe(0);
+    expect(validateStep(dryCrisis, {})).toBeNull();
+    // With options present the machine gate mirrors the pick: exactly 1.
+    expect(validateStep(crisis, {})).not.toBeNull();
+    expect(validateStep(crisis, { crisis: 'c-sized' })).toBeNull();
   });
 });

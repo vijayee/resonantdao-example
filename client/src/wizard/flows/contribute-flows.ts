@@ -2,7 +2,7 @@ import { DIMENSIONS, HarmVerdict, SCHEMAS, schemaForDims } from '@shared/contrib
 import { RECIP_NAMES } from '@shared/policies';
 import type { ContributionMirrorEntry } from '../../dao';
 import { useDaoStore } from '../../stores/dao';
-import type { FlowAnswers, FlowDefinition } from '../types';
+import type { FlowAnswers, FlowDefinition, FlowStep } from '../types';
 import { claimTieSteps } from './claim-steps';
 
 // Flow factories close over the dao store + target entry; each returns a
@@ -10,26 +10,48 @@ import { claimTieSteps } from './claim-steps';
 // prompts — the option VALUES below are the historical tokens
 // ('yes' / 'yes-harm' / 'voided' / 'no') the store's payload mapping once
 // parsed from free text.
+//
+// The verify turn's DYNAMIC step (slice #6j, C_16): on a DETECTION claim
+// (dims 16, no mirror crisisId) the reviewer must SIZE the crisis — a
+// choice step appended right after the verdict (the machine's pass gate
+// requires the payload's severity, and the stamp writes it RAW); a RESPONSE
+// claim's verify turn is byte-identical to every other claim's (the credit
+// reads the CRISIS's register — the response's verifier never re-sizes).
 export function verifyFlow(entry: ContributionMirrorEntry): FlowDefinition {
   const ds = useDaoStore();
+  const isCrisisDetection = entry.record.dims['16'] !== undefined && !entry.crisisId;
+  const steps: FlowStep[] = [
+    {
+      kind: 'choice', id: 'decision', title: 'Your verdict',
+      options: [
+        { value: 'yes', label: 'Uphold', desc: 'the work checks out — full payment path' },
+        { value: 'yes-harm', label: 'Uphold, harm reduced', desc: 'checks out but harm found — payment scales down per the settlement scale' },
+        { value: 'voided', label: 'Void', desc: 'accepted, but the outcome does not pay' },
+        { value: 'no', label: 'Reject', desc: 'record this contribution as not verifiable' },
+      ],
+    },
+    {
+      kind: 'choice', id: 'severity', title: 'How severe?',
+      options: [1, 2, 3, 4, 5].map((n) => ({
+        value: String(n), label: `Severity ${n}`,
+        desc: `the response credit scales ×${(n * 0.5).toFixed(1)}`,
+      })),
+    },
+    { kind: 'text', id: 'reason', title: 'Written reason', placeholder: 'What did you check? (recorded permanently)' },
+    { kind: 'review' },
+  ];
+  // The crisis-detection walk carries the sizing step; every other verify
+  // turn drops it (the spread's absence IS the absence rendering itself).
+  const flowSteps = isCrisisDetection
+    ? steps
+    : steps.filter((s) => s.kind !== 'choice' || s.id !== 'severity');
   return {
     id: 'verify',
     title: `Verify — "${entry.record.summary}"`,
-    steps: [
-      {
-        kind: 'choice', id: 'decision', title: 'Your verdict',
-        options: [
-          { value: 'yes', label: 'Uphold', desc: 'the work checks out — full payment path' },
-          { value: 'yes-harm', label: 'Uphold, harm reduced', desc: 'checks out but harm found — payment scales down per the settlement scale' },
-          { value: 'voided', label: 'Void', desc: 'accepted, but the outcome does not pay' },
-          { value: 'no', label: 'Reject', desc: 'record this contribution as not verifiable' },
-        ],
-      },
-      { kind: 'text', id: 'reason', title: 'Written reason', placeholder: 'What did you check? (recorded permanently)' },
-      { kind: 'review' },
-    ],
+    steps: flowSteps,
     reviewSummary: (a) => [
       `Verdict: ${a.decision}`,
+      ...(isCrisisDetection && a.severity ? [`Severity: ${a.severity}`] : []),
       `Reason: ${(a.reason ?? '').trim()}`,
     ],
     submit: async (a) => {
@@ -37,6 +59,7 @@ export function verifyFlow(entry: ContributionMirrorEntry): FlowDefinition {
         pass: a.decision !== 'no',
         harm: (a.decision === 'yes-harm' ? 'reduced' : a.decision === 'voided' ? 'voided' : 'none') as HarmVerdict,
         reason: (a.reason ?? '').trim(),
+        severity: isCrisisDetection && a.severity ? Number(a.severity) : undefined,
       });
       if (!ok) throw new Error('The verification did not record — check the message below the page.');
     },
@@ -92,6 +115,7 @@ const DIM_DESCS: Record<number, string> = {
   15: 'expose a skewed incentive — two corroborators named up front, and false exposures cost the same weight (the symmetric penalty)',
   7: 'drove something across its milestones — two verified gates, one same-name checker, credited once at the last',
   9: 'discovered something real — the milestone walk plus an optional tie to an executed decision of yours, worth a +5 $RES adoption bonus',
+  16: 'stabilize a verified crisis — the response credit scales with its verified severity (pick nothing to report one, which earns nothing but a verified sizing)',
 };
 
 export function dimensionOptions(): Array<{ value: string; label: string; desc: string }> {
@@ -101,14 +125,17 @@ export function dimensionOptions(): Array<{ value: string; label: string; desc: 
     .map((d) => ({ value: String(d.index), label: `${d.code} ${d.name} — ${d.cls}`, desc: DIM_DESCS[d.index] ?? '' }));
 }
 
-// The claim tie steps' mirror read (slices #6a/#6e/#6h): the store's known
+// The claim tie steps' mirror read (slices #6a/#6e/#6h/#6j): the store's known
 // members, the viewer, the machine-ACCEPTED contributions (id + submitter) —
 // the C_19/C_5 picks screen by them (the tie must be a contribution whose
 // status register is the machine's accepted, and each rule further screens
-// ownership inside claimTieSteps) — and the VIEWER'S EXECUTED proposals (ids;
-// the C_9 adopt pick's options, the machine's executed state via the mirror).
-// Values are the raw ids (LOW-cosmetic: the picker prints the raw ids; the
-// review line shows the mapped summary/title).
+// ownership inside claimTieSteps) — the VIEWER'S EXECUTED proposals (ids;
+// the C_9 adopt pick's options, the machine's executed state via the mirror),
+// and the VERIFIED-SIZED crises of ANY member (ids; the C_16 crisis pick's
+// options, the severity register's nonzero reads via the dao accessor — the
+// same machine truth the submit gate reads; slice #6j). All values are the
+// raw ids (LOW-cosmetic: the picker prints the raw ids; the review line shows
+// the mapped summary/title).
 function claimTieWorld(ds: ReturnType<typeof useDaoStore>) {
   void ds.tick;
   const d = ds.dao;
@@ -122,6 +149,11 @@ function claimTieWorld(ds: ReturnType<typeof useDaoStore>) {
         .map((e) => ({ id: e.record.contributionId, submitter: e.submitter }))
       : [],
     executedProposals: d ? d.myExecutedProposals() : [],
+    sizedCrises: d
+      ? d.getContributions()
+        .filter((e) => e.record.dims['16'] !== undefined && d.getCrisisSeverity(e.record.contributionId) !== null)
+        .map((e) => e.record.contributionId)
+      : [],
   };
 }
 
@@ -179,7 +211,12 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
             // The OPTIONAL tie: an empty pick rides NOTHING (the no-tie
             // claim), so an absent answer stays absent in the payload.
             ? { proposalId: (a.adopt ?? '').trim() || undefined }
-            : undefined;
+            : dim === 16
+              // The OPTIONAL crisis tie (slice #6j): the same empty pick
+              // rides NOTHING — that absence IS the detection shape (the
+              // machine dispatches on the payload's `crisisId` presence).
+              ? { crisisId: (a.crisis ?? '').trim() || undefined }
+              : undefined;
       const id = await ds.submitContribution((a.summary ?? '').trim(), dim, files?.['evidence'] ?? null, (a.evidence ?? '').trim(), named, ties);
       if (!id) throw new Error('The contribution did not record — check the message below the page.');
       onSubmitted(id);
@@ -196,7 +233,7 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
 // emptiness is the absence rendering itself.
 function claimReviewLines(ds: ReturnType<typeof useDaoStore>, a: FlowAnswers): string[] {
   const dim = Number(a.dim);
-  if (dim !== 19 && dim !== 5 && dim !== 9) return [];
+  if (dim !== 19 && dim !== 5 && dim !== 9 && dim !== 16) return [];
   void ds.tick;
   const lines: string[] = [];
   if (a.recognized) lines.push(`Recognized: ${a.recognized}`);
@@ -208,6 +245,12 @@ function claimReviewLines(ds: ReturnType<typeof useDaoStore>, a: FlowAnswers): s
   if (a.adopt) {
     const adopted = (ds.dao?.getProposals() ?? []).find((p) => p.proposalId === a.adopt);
     lines.push(`Adopted decision: ${adopted ? `"${adopted.title}" (${a.adopt})` : a.adopt}`);
+  }
+  if (a.crisis) {
+    // The crisis tie (slice #6j) mapped to its summary through the mirror —
+    // the raw id rides along the same way (the LOW-cosmetic review standard).
+    const crisis = (ds.dao?.getContributions() ?? []).find((e) => e.record.contributionId === a.crisis);
+    lines.push(`Stabilized crisis: ${crisis ? `"${crisis.record.summary}" (${a.crisis})` : a.crisis}`);
   }
   return lines;
 }

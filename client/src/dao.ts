@@ -78,6 +78,12 @@ export interface ContributionMirrorEntry {
   // discovery claims. The verify flow re-carries it; a forged re-carry dies
   // at the machine's adoptedTie pin.
   proposalTie?: string;
+  // The crisis tie (slice #6j, C_16): parsed straight off the RESPONSE claim
+  // payload — absent on the DETECTION shape (its presence drawing the two
+  // shapes' line exactly as the machine dispatches on the payload's
+  // `crisisId`). The verify flow re-carries it (the crisisTie pin); on a
+  // DETECTION the verify flow instead requires the reviewer's severity.
+  crisisId?: string;
 }
 
 export class BrowserDao {
@@ -448,6 +454,7 @@ export class BrowserDao {
           ...(payload.taught ? { taught: payload.taught } : {}),
           ...(payload.recordId ? { recordIdTie: payload.recordId } : {}),
           ...(payload.proposalId ? { proposalTie: payload.proposalId } : {}),
+          ...(payload.crisisId ? { crisisId: payload.crisisId } : {}),
         });
       }
       return;
@@ -615,6 +622,16 @@ export class BrowserDao {
 
   getDimensionBalance(username: string, dimIndex: number): number {
     return fromRegisterUnits(this.node.getRegister(CONTRIB_NAMES.dimensionBalance(username, dimIndex)) || 0);
+  }
+
+  // C_16's crisis severity (slice #6j): the register stores the RAW severity
+  // integer (1..5 — NO per-mille scaling; the stamp's own unit is the
+  // reviewer's sizing), read raw here. 0/absent → null (the machine's
+  // un-sized state: a crisis whose detection never completed a passing
+  // verify) — the same machine truth the response's submit gate reads.
+  getCrisisSeverity(contributionId: string): number | null {
+    const raw = this.node.getRegister(CONTRIB_NAMES.crisisSeverity(contributionId)) || 0;
+    return raw > 0 ? raw : null;
   }
 
   getContributionStatus(contributionId: string): 'pending' | 'accepted' | 'rejected' | 'unknown' {

@@ -352,17 +352,17 @@ export const useDaoStore = defineStore('dao', () => {
   // The 5th param defaults to [] so untargeted (legacy) call sites —
   // contribute-flows.ts until Task 8 wires the members picker, and the e2e —
   // keep compiling with byte-identical untargeted payloads.
-  // The 6th param (slices #6a/#6e/#6h): the claim's ties — the wizard passes
-  // them only for the claim dims (19 recognized / 5 taught / 9 the OPTIONAL
-  // adopted proposal); they ride the submit payload, where the handler
-  // validates them and stamps the registers.
+  // The 6th param (slices #6a/#6e/#6h/#6j): the claim's ties — the wizard
+  // passes them only for the claim dims (19 recognized / 5 taught / 9 the
+  // OPTIONAL adopted proposal / 16 the OPTIONAL crisis tie); they ride the
+  // submit payload, where the handler validates them and stamps the registers.
   async function submitContribution(
     summary: string,
     dim: number,
     evidenceFile: File | null,
     evidenceText: string,
     verifiers: string[] = [],
-    ties?: { recognized?: string; taught?: string; recordId?: string; proposalId?: string }
+    ties?: { recognized?: string; taught?: string; recordId?: string; proposalId?: string; crisisId?: string }
   ): Promise<string | null> {
     if (!dao.value || submitting.value) return null;
     submitting.value = true;
@@ -396,15 +396,18 @@ export const useDaoStore = defineStore('dao', () => {
         // Targeted verification (slice #4c): when names are picked, the
         // payload carries them (count-exact validation lives in the handler).
         ...(verifiers.length > 0 ? { verifiers } : {}),
-        // Claim ties (slices #6a/#6e/#6h): the claim's partner member + the
-        // tied record, or C_9's OPTIONAL adopted proposal — only on a claim
-        // dim, where the submit handler validates them. Per-shape fields:
-        // recognized (C_19) / taught (C_5) with recordId the shared tie;
-        // proposalId rides alone on C_9 (ABSENT on the no-tie claim — the
-        // optional pick's count-0 validly submits nothing).
+        // Claim ties (slices #6a/#6e/#6h/#6j): the claim's partner member +
+        // the tied record, C_9's OPTIONAL adopted proposal, or C_16's
+        // OPTIONAL crisis tie — only on a claim dim, where the submit
+        // handler validates them. Per-shape fields: recognized (C_19) /
+        // taught (C_5) with recordId the shared tie; proposalId rides alone
+        // on C_9; crisisId rides alone on C_16 — ABSENT on the empty pick
+        // (the optional pick's count-0 validly submits the DETECTION, the
+        // same no-field rule the machine dispatches on).
         ...(dim === 19 && ties ? { recognized: ties.recognized, recordId: ties.recordId } : {}),
         ...(dim === 5 && ties ? { taught: ties.taught, recordId: ties.recordId } : {}),
         ...(dim === 9 && ties?.proposalId ? { proposalId: ties.proposalId } : {}),
+        ...(dim === 16 && ties?.crisisId ? { crisisId: ties.crisisId } : {}),
       };
       const bytes = await dao.value.submitContribution(username.value, payload);
       await serverClient.submitOp(bytesToBase64(bytes));
@@ -430,7 +433,7 @@ export const useDaoStore = defineStore('dao', () => {
   // carve (the same data rule the verify handler applies) scopes the pair
   // bars to single-verify schemas, and the prior-attested distinctness to
   // all-parties steps (a single-count step never has a partial completion).
-  async function verifyContribution(entry: ContributionMirrorEntry, input: { pass: boolean; harm: HarmVerdict; reason: string }): Promise<boolean> {
+  async function verifyContribution(entry: ContributionMirrorEntry, input: { pass: boolean; harm: HarmVerdict; reason: string; severity?: number }): Promise<boolean> {
     const d = dao.value;
     if (!d || submitting.value) return false;
     if (entry.submitter === username.value) return false;
@@ -497,6 +500,17 @@ export const useDaoStore = defineStore('dao', () => {
       // claims — the payload key is dropped when the mirror never saw one.
       ...(entry.record.dims['9'] !== undefined
         ? { proposalId: entry.proposalTie }
+        : {}),
+      // The crisis op (slice #6j, C_16): the mirror's `crisisId` draws the
+      // two shapes exactly as the machine dispatches on the payload — a
+      // RESPONSE re-carries the tied crisis (the crisisTie pin); a DETECTION
+      // carries the REVIEWER'S severity instead (the machine's pass gate
+      // requires it 1..5, and the stamp writes it RAW at the final pass).
+      ...(entry.record.dims['16'] !== undefined && entry.crisisId
+        ? { crisisId: entry.crisisId }
+        : {}),
+      ...(entry.record.dims['16'] !== undefined && !entry.crisisId && input.severity !== undefined
+        ? { severity: input.severity }
         : {}),
       // The orientation re-carry (slice #6d): absent when the submitter is
       // un-oriented or already proven — the hook is absent with it.

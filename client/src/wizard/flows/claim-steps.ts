@@ -28,13 +28,22 @@ import { FlowStep } from '../types';
 //     the count is DYNAMIC 0|1 — exactly 1 when the viewer has executed
 //     proposals, exactly 0 when they have none (an empty pick validates Next
 //     straight through; the no-tie claim walks the deep-work path only).
+//   - C_16 (slice #6j): the SAME dynamic 0|1 shape, the CRISIS pick — the
+//     options are the VERIFIED-SIZED crises of ANY member (the machine's
+//     severity register stamps them, the machine truth the submit gate
+//     reads), and the count is DYNAMIC 0|1: with a sized crisis offered the
+//     claim is a RESPONSE (exactly 1 must be ticked); with none the pick is
+//     empty and count 0 passes Next straight through — the plain DETECTION
+//     walk (stabilize vs. report, the payload's `crisisId` drawing the line).
 // The exact count-1 members picks are the flow's validation (Choose exactly
-// 1); EMPTY options leave Next unpassable — the machine's gate mirrors it.
+// 1); EMPTY options leave Next unpassable — the machine's gate mirrors it
+// (EXCEPT a count-0 members step: exactly 0 is the valid pick there).
 export interface ClaimTieWorld {
   members: string[]; // the store's known member list
   username: string | null; // the viewer (the filer)
   acceptedContributions: Array<{ id: string; submitter: string }>; // the mirror's accepted records
   executedProposals: string[]; // the viewer's EXECUTED proposals (ids; slice #6h)
+  sizedCrises: string[]; // the VERIFIED-SIZED crises of ANY member (ids; slice #6j)
 }
 
 export function claimTieSteps(
@@ -83,6 +92,19 @@ export function claimTieSteps(
         kind: 'members' as const, id: 'adopt', title: 'Tie it to an executed decision of yours (optional)',
         options: world.executedProposals,
         count: world.executedProposals.length > 0 ? 1 : 0,
+      },
+    ];
+  }
+  if (dim === 16) {
+    // The dynamic 0|1 crisis pick (slice #6j): a ticked crisis makes the
+    // claim a RESPONSE (the machine's submit gate requires the tied crisis
+    // to be machine-sized — these options mirror exactly that read); the
+    // empty pick IS the detection (count 0 validates Next straight through).
+    return [
+      {
+        kind: 'members' as const, id: 'crisis', title: 'Which verified crisis does this stabilize? (pick none to report one)',
+        options: world.sizedCrises,
+        count: world.sizedCrises.length > 0 ? 1 : 0,
       },
     ];
   }
