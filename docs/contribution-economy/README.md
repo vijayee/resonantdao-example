@@ -15,7 +15,7 @@ Serve this directory with `python3 -m http.server` and open the served `index.ht
 | `bpmn/c01-magician.bpmn` | C_1 Magician — Building | `specified` | **LIVE** | Rewards building something real. Payment happens on acceptance and is sized by scope — submitting work alone earns nothing. |
 | `bpmn/c02-priestess.bpmn` | C_2 Priestess — Recording | `specified` | **LIVE** | Rewards records that last, are credited to an author, and can be found again. Publishing earns a base credit; every confirmed later use earns a bonus. |
 | `bpmn/c03-empress.bpmn` | C_3 Empress — Nurturing | `specified` | Rewards helping someone else grow. The reward is a share of the mentee's accepted work, capped per mentee and paid once per round. |
-| `bpmn/c04-emperor.bpmn` | C_4 Emperor — Rule Changes | `proposed interpretation` | Rewards rule changes the DAO actually adopts — proposing alone earns no credit. |
+| `bpmn/c04-emperor.bpmn` | C_4 Emperor — Rule Changes | `proposed interpretation` | **LIVE** | Rewards rule changes the DAO actually adopts — proposing alone earns no credit. |
 | `bpmn/c05-hierophant.bpmn` | C_5 Hierophant — Teaching | `specified` | **LIVE** | Rewards teaching proven by someone actually being able to do the thing — lectures and attendance alone get no credit. |
 | `bpmn/c06-lovers.bpmn` | C_6 Lovers — Joint Builds | `proposed interpretation` | Rewards genuine joint builds, with the shared credit split by proven share of the work. |
 | `bpmn/c07-chariot.bpmn` | C_7 Chariot — Milestones | `proposed interpretation` | **LIVE** | Rewards completed milestones, reduced or voided if the work caused proven harm. |

@@ -342,6 +342,7 @@
       "file": "bpmn/c04-emperor.bpmn",
       "title": "C_4 Emperor — Rule Changes",
       "badge": "proposed",
+      "live": true,
       "description": "Rewards rule changes the DAO actually adopts — proposing alone earns no credit.",
       "whoActs": [
         "Members vote to adopt the change"
