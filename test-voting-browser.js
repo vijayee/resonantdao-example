@@ -686,7 +686,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   // Each spine step navigates to /round itself; the round's stage selects the
   // always-present wizard's flow and the stage chip flip is the assertion.
   // The $RES seat capture (slice #6i): alice's balance before the spine — the
-  // C_11 fairness-audit credit (and the C_20/C_21 beside it) is tally-only, so
+  // C_11 fairness-audit credit (and the C_10/C_20/C_21 beside it) is tally-only, so
   // the balance must stand EXACTLY here after the spine runs (the J-E invariant's
   // browser seat).
   await nav(alice.page, '/account');
@@ -703,31 +703,38 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   // post-publish aggregation asserts below keep their own waits).
   await runRoundSpineStep(alice, 'publish', null, null, 'Open');
 
-  // --- The spine's tally credits (slice #6c) + the fairness-audit credit (slice #6i) ---
-  // alice drove the spine (audit → reckon → publish), so the C_20/C_21/C_11
+  // --- The spine's tally credits (slice #6c) + the fairness-audit credit (slice #6i) + the fair-cycle credit (slice #6o) ---
+  // alice drove the spine (audit → reckon → publish), so the C_20/C_21/C_11/C_10
   // credits land on HER tallies: match 1 × the unset-alpha default (1) each —
   // EXACT chip text, element-scoped. (The container textContent would run
   // across span boundaries — the artifact the C_19 pin's note records — and
   // presence alone would miss a units-scale regression, so compare the chips.)
   // C_11 is the AUDIT step's credit: it fires at the audit op itself, one
   // handler over from the C_20 block's shape (no harm term on spine ops).
-  console.log('The spine pays its tallies: alice C_11 + C_20 + C_21');
+  // C_10 rides the FAIR close of the same audit: the wheel turns only on a
+  // fair cycle, credited beside the unconditional C_11 (slice #6o).
+  console.log('The spine pays its tallies: alice C_11 + C_10 + C_20 + C_21');
   await nav(alice.page, '/account');
   const c11Chip = alice.page.locator('#dim-tallies .tally:has-text("C_11")');
+  const c10Chip = alice.page.locator('#dim-tallies .tally:has-text("C_10")');
   const c20Chip = alice.page.locator('#dim-tallies .tally:has-text("C_20")');
   const c21Chip = alice.page.locator('#dim-tallies .tally:has-text("C_21")');
   let spineTalliesSeen = false;
   for (let attempt = 0; !spineTalliesSeen && attempt < 15; attempt++) {
-    spineTalliesSeen = (await c20Chip.count()) > 0 && (await c21Chip.count()) > 0 && (await c11Chip.count()) > 0;
+    spineTalliesSeen = (await c20Chip.count()) > 0 && (await c21Chip.count()) > 0 && (await c11Chip.count()) > 0 && (await c10Chip.count()) > 0;
     if (!spineTalliesSeen) await alice.page.waitForTimeout(1000);
   }
-  if (!spineTalliesSeen) throw new Error(`alice's C_11/C_20/C_21 tally chips missing from #dim-tallies after the spine`);
+  if (!spineTalliesSeen) throw new Error(`alice's C_11/C_10/C_20/C_21 tally chips missing from #dim-tallies after the spine`);
   const c11Tally = (await c11Chip.textContent()).trim();
+  const c10Tally = (await c10Chip.textContent()).trim();
   const c20Tally = (await c20Chip.textContent()).trim();
   const c21Tally = (await c21Chip.textContent()).trim();
-  console.log('SPINE TALLIES:', c11Tally, '|', c20Tally, '|', c21Tally);
+  console.log('SPINE TALLIES:', c11Tally, '|', c10Tally, '|', c20Tally, '|', c21Tally);
   if (c11Tally !== 'C_11 Weighing — 1') {
     throw new Error(`alice's C_11 tally should read 'C_11 Weighing — 1' (the audit credit: match 1 x the unset alpha default 1), got '${c11Tally}'`);
+  }
+  if (c10Tally !== 'C_10 Cycling — 1') {
+    throw new Error(`alice's C_10 tally should read 'C_10 Cycling — 1' (the fair-cycle credit: the fair audit's close, match 1 x the unset alpha default 1), got '${c10Tally}'`);
   }
   if (c20Tally !== 'C_20 Reckoning — 1') {
     throw new Error(`alice's C_20 tally should read 'C_20 Reckoning — 1' (match 1 x the unset alpha default 1), got '${c20Tally}'`);
@@ -735,13 +742,13 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   if (c21Tally !== 'C_21 Integrating — 1') {
     throw new Error(`alice's C_21 tally should read 'C_21 Integrating — 1' (match 1 x the unset alpha default 1), got '${c21Tally}'`);
   }
-  // $RES INVARIANT (C_11): the balance stands exactly where the pre-spine
-  // capture left it — the embedded credit writes tallies, never money.
+  // $RES INVARIANT (C_11 + C_10): the balance stands exactly where the
+  // pre-spine capture left it — the embedded credits write tallies, never money.
   const aliceResAfterSpine = Number(((await alice.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
   if (aliceResAfterSpine !== aliceResBeforeSpine) {
     throw new Error(`alice's balance moved across the spine (before ${aliceResBeforeSpine}, after ${aliceResAfterSpine}) — the embedded credits must be tally-only`);
   }
-  console.log('SPINE RES INVARIANT: the C_11/C_20/C_21 credits moved no $RES');
+  console.log('SPINE RES INVARIANT: the C_11/C_10/C_20/C_21 credits moved no $RES');
 
   // --- Quadratic voting (base-only funding since phase 2) ---
   // Without salient dims a quadratic proposal grants the base balance (3), so
