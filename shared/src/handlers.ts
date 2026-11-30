@@ -125,6 +125,13 @@ interface ClaimNode {
 // C_19's inline blocks (slice #6a) refactored INTO this map — behavior
 // identical for C_19 (its contracts stay byte-green). The next claim types
 // (C_15's corroboration etc.) design onto this map, not around it.
+// The multi-party acceptance bars (slice #6n): the rule's declarative
+// `acceptanceParties` and the submit stamp's register write are ONE number —
+// the constants keep them from drifting apart (the settle gate reads the
+// REGISTER, the flag documents the rule's requirement).
+const RESOLUTION_ACCEPT_PARTIES = 2 as const; // C_8: BOTH disputants sign
+const JOINT_ACCEPT_PARTIES = 1 as const;      // C_6: the co-author signs
+
 interface ClaimRule {
   submitOk(state: HandlerState, payload: ContributionPayload, signerId: string): boolean;
   tieSets(contributionId: string): string[];
@@ -563,7 +570,7 @@ const CLAIM_RULES: Record<number, ClaimRule> = {
       // The parties' stamps: BOTH disputants into the resolution set (the
       // verify belt reads it) and into the shared claimParties set (the
       // accept op reads that ONE set), and the required-acceptance bar.
-      state.setRegister(CONTRIB_NAMES.requiredAcceptCount(payload.contributionId), 2, signerId);
+      state.setRegister(CONTRIB_NAMES.requiredAcceptCount(payload.contributionId), RESOLUTION_ACCEPT_PARTIES, signerId);
       state.setAdd(CONTRIB_NAMES.resolutionParties(payload.contributionId), payload.partyA as string, `submit:party:${payload.partyA as string}:${signerId}`);
       state.setAdd(CONTRIB_NAMES.resolutionParties(payload.contributionId), payload.partyB as string, `submit:party:${payload.partyB as string}:${signerId}`);
       state.setAdd(CONTRIB_NAMES.claimParties(payload.contributionId), payload.partyA as string, `submit:party:${payload.partyA as string}:${signerId}`);
@@ -586,7 +593,7 @@ const CLAIM_RULES: Record<number, ClaimRule> = {
     },
     creditTarget: () => undefined, // the tally's sole site is the settle branch (the timing shift)
     creditDim: 8,
-    acceptanceParties: 2,
+    acceptanceParties: RESOLUTION_ACCEPT_PARTIES,
     // The reviewer's SIZING stamp at the final completing pass — the C_16
     // pattern verbatim: the register stores the reviewer's RAW integer 1..5
     // (the settle credit's read; 0 = un-sized, unreachable for a settled
@@ -634,7 +641,7 @@ const CLAIM_RULES: Record<number, ClaimRule> = {
       // BOTH builders into the jointWith set (the pins' universe); the
       // CO-AUTHOR alone into the shared claimParties set (the accept op's
       // universe); the required-acceptance bar 1.
-      state.setRegister(CONTRIB_NAMES.requiredAcceptCount(payload.contributionId), 1, signerId);
+      state.setRegister(CONTRIB_NAMES.requiredAcceptCount(payload.contributionId), JOINT_ACCEPT_PARTIES, signerId);
       state.setAdd(CONTRIB_NAMES.jointWith(payload.contributionId), signerId, `submit:jwith:${signerId}:owner`);
       state.setAdd(CONTRIB_NAMES.jointWith(payload.contributionId), payload.jointWith as string, `submit:jwith:${payload.jointWith as string}:${signerId}`);
       state.setAdd(CONTRIB_NAMES.claimParties(payload.contributionId), payload.jointWith as string, `submit:party:${payload.jointWith as string}:${signerId}`);
@@ -651,7 +658,7 @@ const CLAIM_RULES: Record<number, ClaimRule> = {
     },
     creditTarget: () => undefined, // the tally's sole site is the settle branch (the timing shift)
     creditDim: 6,
-    acceptanceParties: 1,
+    acceptanceParties: JOINT_ACCEPT_PARTIES,
     // THE EVEN SPLIT at the acceptance-gated settle: each builder's C_6 tally
     // gains match × alphaFor(6) × harmFactor ÷ 2, accumulated per-side with
     // the standing per-mille idiom (each delta rounded ONCE into register
