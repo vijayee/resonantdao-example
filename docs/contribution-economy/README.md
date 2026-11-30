@@ -23,7 +23,7 @@ Serve this directory with `python3 -m http.server` and open the served `index.ht
 | `bpmn/c09-hermit.bpmn` | C_9 Hermit — Discovering | `specified` | **LIVE** | Rewards deep research by proven milestones — page count earns nothing. A finding that steers a real vote earns an adoption bonus. |
 | `bpmn/c10-wheel.bpmn` | C_10 Wheel — Fair Round Completion | `proposed interpretation` | Rewards closing a round fairly. If the audit finds the round unfair, the system records the debt and retries next round. |
 | `bpmn/c11-justice.bpmn` | C_11 Justice — Audits | `proposed interpretation` | **LIVE** | Rewards running fairness audits, which stay human-only during the early phase. Missed care, mediation, or upkeep triggers back-pay, re-tuning, or rule retirement. |
-| `bpmn/c12-hanged-man.bpmn` | C_12 Hanged Man — Re-seeing | `specified` | Rewards reframing a problem in a way that changes a real decision — sitting in a pause earns nothing. |
+| `bpmn/c12-hanged-man.bpmn` | C_12 Hanged Man — Re-seeing | `specified` | **LIVE** | Rewards reframing a problem in a way that changes a real decision — sitting in a pause earns nothing. |
 | `bpmn/c13-death.bpmn` | C_13 Death — Ending | `specified` | Rewards clean endings: learning preserved and resources released. Endings staged for appearance earn no credit. |
 | `bpmn/c14-temperance.bpmn` | C_14 Temperance — Health in Range | `proposed interpretation` | Rewards keeping a health measure in a healthy range, with stall detection to catch quiet stops. |
 | `bpmn/c15-devil.bpmn` | C_15 Devil — Exposing | `specified` | **LIVE** | Rewards exposing a skewed incentive. It needs a second person to confirm, earns one of the largest credits, and false claims are penalized. |

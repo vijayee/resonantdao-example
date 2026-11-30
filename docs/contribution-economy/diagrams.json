@@ -598,6 +598,7 @@
       "file": "bpmn/c12-hanged-man.bpmn",
       "title": "C_12 Hanged Man — Re-seeing",
       "badge": "specified",
+      "live": true,
       "description": "Rewards reframing a problem in a way that changes a real decision — sitting in a pause earns nothing.",
       "whoActs": [
         "A reviewer checks that the decision really changed"
