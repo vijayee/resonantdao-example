@@ -106,16 +106,20 @@ async function completeFlow(page, flowId, { choiceValue = null, textValue = '', 
       if (atChoiceStep) {
         await choiceControl.check();
         await flow.locator('.wizard-next').click();
-        // The C_16 sizing step (slice #6j): rides DIRECTLY after the decision
-        // choice on a crisis-detection's verify turn — a second choice step;
-        // a flow whose verify turn carries no sizing step (every other claim)
-        // renders none, and the caller never passes a severity there.
-        if (severity !== null) {
-          const sevControl = flow.locator(`.wizard-option--severity[value="${severity}"]`);
-          await sevControl.waitFor({ state: 'visible', timeout: 3000 });
-          await sevControl.check();
-          await flow.locator('.wizard-next').click();
-        }
+      }
+      // The C_16 sizing step (slice #6j): rides DIRECTLY after the decision
+      // choice on a crisis-detection's verify turn — a second choice step. It
+      // stands OUTSIDE the decision branch so a draft resume that lands the
+      // turn PAST the decision (committed, severity not) still ticks it; a
+      // flow whose verify turn carries no sizing step (every other claim)
+      // renders none, and the caller never passes a severity there.
+      if (severity !== null) {
+        const sevControl = flow.locator(`.wizard-option--severity[value="${severity}"]`);
+        await sevControl.waitFor({ state: 'visible', timeout: 3000 });
+        await sevControl.check();
+        await flow.locator('.wizard-next').click();
+      }
+      if (atChoiceStep) {
         await flow.locator('textarea').waitFor({ state: 'visible', timeout: 3000 });
       }
       if (atMembersStep) {
