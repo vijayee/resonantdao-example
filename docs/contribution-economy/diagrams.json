@@ -731,6 +731,7 @@
       "file": "bpmn/c16-tower.bpmn",
       "title": "C_16 Tower — Crisis Response",
       "badge": "specified",
+      "live": true,
       "description": "Rewards stabilizing a verified crisis. Spotting one earns nothing, and causing it earns nothing.",
       "whoActs": [
         "Moon verifies the crisis is real",
