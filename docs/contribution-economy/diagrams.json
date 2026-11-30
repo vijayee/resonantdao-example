@@ -537,6 +537,7 @@
       "file": "bpmn/c10-wheel.bpmn",
       "title": "C_10 Wheel — Fair Round Completion",
       "badge": "proposed",
+      "live": true,
       "description": "Rewards closing a round fairly. If the audit finds the round unfair, the system records the debt and retries next round.",
       "whoActs": [
         "A person audits the round's fairness"
