@@ -41,7 +41,7 @@ export const DIMENSIONS: DimensionDef[] = [
   { index: 1,  code: 'C_1',  name: 'Magician',   cls: 'Building',    implemented: true,  pickable: true },
   { index: 2,  code: 'C_2',  name: 'Priestess',  cls: 'Recording',   implemented: true,  pickable: true },
   { index: 3,  code: 'C_3',  name: 'Empress',    cls: 'Nurturing',   implemented: false, pickable: false },
-  { index: 4,  code: 'C_4',  name: 'Emperor',    cls: 'Structuring', implemented: false, pickable: false },
+  { index: 4,  code: 'C_4',  name: 'Emperor',    cls: 'Structuring', implemented: true,  pickable: false },
   { index: 5,  code: 'C_5',  name: 'Hierophant', cls: 'Teaching',    implemented: true,  pickable: true },
   { index: 6,  code: 'C_6',  name: 'Lovers',     cls: 'Joining',     implemented: false, pickable: false },
   { index: 7,  code: 'C_7',  name: 'Chariot',    cls: 'Driving',     implemented: true,  pickable: true },

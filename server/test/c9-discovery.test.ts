@@ -214,7 +214,7 @@ function arc(): {
   }
   const create = makeCreateProposalHandler(node, { getTimeMs: () => 1000 });
   const vote = makeVoteHandler({ getTimeMs: () => 1000 });
-  const execute = makeExecuteHandler({ getTimeMs: () => 1000 });
+  const execute = makeExecuteHandler(node, { getTimeMs: () => 1000 });
   const submit = makeSubmitContributionHandler(node, { getTimeMs: () => 1000 });
   const verify = makeVerifyContributionHandler(node, { getTimeMs: () => 2000 });
   const settle = makeSettleContributionHandler(node, { getTimeMs: () => 4000 });

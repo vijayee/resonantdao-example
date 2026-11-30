@@ -28,8 +28,10 @@ describe('contribution registry', () => {
     // credits are all machine rules now — every one EMBEDDED (never pickable:
     // they surface through the flows they belong to). Slice #6j: C_16 joins
     // as the crisis chain's claim dim (the two-shape crisis/response walk).
+    // Slice #6k: C_4 joins as the adopted-governance credit (embedded on the
+    // execute op, credited to the proposal's create-stamped creator).
     const implemented = DIMENSIONS.filter((d) => d.implemented).map((d) => d.index);
-    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 5, 7, 9, 11, 15, 16, 17, 18, 19, 20, 21]);
+    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 4, 5, 7, 9, 11, 15, 16, 17, 18, 19, 20, 21]);
   });
 
   it('marks pickable only the claimable dims — C_1, C_2, C_19, C_5, C_15, C_7, C_9, C_16 (C_18 is implemented but NOT pickable)', () => {

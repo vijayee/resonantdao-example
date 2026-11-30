@@ -150,7 +150,7 @@ export class BrowserDao {
     this.node.registerHandlerJs('add_member', makeAddMemberHandler());
     this.node.registerHandlerJs('create_proposal', makeCreateProposalHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('vote', makeVoteHandler({ getTimeMs: () => this.getNodeTimeMs() }));
-    this.node.registerHandlerJs('execute', makeExecuteHandler({ getTimeMs: () => this.getNodeTimeMs() }));
+    this.node.registerHandlerJs('execute', makeExecuteHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
 
     this.node.setPolicy('start_election', POLICIES.start_election);
     this.node.setPolicy('cast_ballot', POLICIES.cast_ballot);
@@ -601,6 +601,14 @@ export class BrowserDao {
 
   isProposalExecuted(id: string): boolean {
     return this.node.setContains(STATE_NAMES.executedProposals, id);
+  }
+
+  // The mirrored creator per proposal (the slice #6k C_4 re-carry): the
+  // execute op's payload carries it so a THIRD-PARTY execution still credits
+  // the proposal's true creator (the handler pins it against the
+  // create-stamped OR-set — a wrong name can only credit nobody).
+  getProposalCreator(id: string): string | undefined {
+    return this.proposalCreators.get(id);
   }
 
   // The viewer's EXECUTED proposals (slice #6h, the adopted-decision tie's

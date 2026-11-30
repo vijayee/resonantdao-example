@@ -122,6 +122,12 @@ export const CONTRIB_NAMES = {
   // pattern). The two shapes distinguish on the payload's `crisisId` field.
   crisisTie: (contributionId: string) => `contrib:${contributionId}:crisis`,
   crisisSeverity: (contributionId: string) => `contrib:${contributionId}:sev`,
+  // C_4's pin (adopted governance, slice #6k): `creator(proposalId)` holds the
+  // CREATE op's signer (the one-element OR-set, tag `create:${signer}`) — the
+  // machine's authorship stamp the execute handler reads the credited
+  // candidate against (the owner-set idiom; the exec payload's optional
+  // `creator` re-carry must be IN here or the credit names nobody).
+  creator: (proposalId: string) => `proposals:${proposalId}:creator`,
   // C_17 Star (slice #6d): the orientation registry. `oriented(orientee)` is
   // the per-orientee once-register (0→1 — the FIRST orientation wins; the
   // panel reads it per candidate), `orientedBy(orientee)` holds the winning

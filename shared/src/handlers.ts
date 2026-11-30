@@ -1315,6 +1315,11 @@ export function makeCreateProposalHandler(
     try { node.addRegister(TOKEN_NAMES.proposalExecuted(payload.proposalId), 0); } catch (err) { /* ignore duplicate */ }
     try { node.addRegister(TOKEN_NAMES.proposalPassed(payload.proposalId), 0); } catch (err) { /* ignore duplicate */ }
     try { node.addRegister(TOKEN_NAMES.proposalWinner(payload.proposalId), 0); } catch (err) { /* ignore duplicate */ }
+    // The C_4 creator pin (slice #6k): the CREATE op's signer is the proposal's
+    // creator, stamped as the one-element OR-set the execute handler later
+    // pins the credited candidate against (the owner-set idiom — the machine's
+    // authorship stamp; the credit targets this member or nobody).
+    try { node.addORSet(CONTRIB_NAMES.creator(payload.proposalId)); } catch (err) { /* ignore duplicate */ }
 
     const nowMs = config.getTimeMs ? config.getTimeMs() : Date.now();
     const expiresAt = typeof payload.expiresAt === 'number' && payload.expiresAt > nowMs ? payload.expiresAt : nowMs + TIMING.defaultExpiryMs;
@@ -1324,6 +1329,7 @@ export function makeCreateProposalHandler(
     state.setRegister(TOKEN_NAMES.proposalOptionCount(payload.proposalId), optionCount, op.signerId);
     const salientMask = payload.salientDims !== undefined ? encodeSalientMask(payload.salientDims) : 0;
     state.setRegister(TOKEN_NAMES.proposalSalient(payload.proposalId), salientMask, op.signerId);
+    state.setAdd(CONTRIB_NAMES.creator(payload.proposalId), op.signerId, `create:${op.signerId}`);
     state.setAdd(STATE_NAMES.proposals, payload.proposalId, JSON.stringify(payload));
     return 0;
   };
@@ -1409,6 +1415,7 @@ export function makeVoteHandler(
 }
 
 export function makeExecuteHandler(
+  node: { addRegister(name: string, initial?: number): void },
   config: { getTimeMs?: () => number; threshold?: number } = {}
 ) {
   const threshold = config.threshold ?? VOTE_THRESHOLD;
@@ -1416,6 +1423,13 @@ export function makeExecuteHandler(
     const payload: ExecutePayload = JSON.parse(op.payload || '{}');
     const optionCount = state.getRegister(TOKEN_NAMES.proposalOptionCount(payload.proposalId)) || 0;
     if (!isNonEmptyString(payload.proposalId) || optionCount <= 0) {
+      return -1;
+    }
+
+    // The once-guard (slice #6k): an already-executed proposal is rejected, so
+    // exactly ONE execute op ever flips the register — and ever credits the
+    // C_4 block below (the executed register is the credit's own once-guard).
+    if ((state.getRegister(TOKEN_NAMES.proposalExecuted(payload.proposalId)) || 0) === 1) {
       return -1;
     }
 
@@ -1449,6 +1463,31 @@ export function makeExecuteHandler(
     state.setRegister(TOKEN_NAMES.proposalWinner(payload.proposalId), hasMajority ? leaderIdx + 1 : 0, op.signerId);
     state.setRegister(TOKEN_NAMES.proposalExecuted(payload.proposalId), 1, op.signerId);
     state.setAdd(STATE_NAMES.executedProposals, payload.proposalId, op.signerId);
+
+    // The adopted-governance credit (slice #6k, C_4): the proposal's CREATOR's
+    // dimension tally at the completed execute op, weight-scaled per the
+    // general calibration rule (match = 1; the exec op carries no harm — no
+    // harmFactor term; no $RES). The C_11 spine-credit block's exact shape,
+    // one handler over: declare-first the register, raw prev, prev +
+    // toRegisterUnits(delta) — tagged with the DRIVER's signer (the credited
+    // member is the creator, resolved below).
+    //
+    // The credited candidate: the execute handler cannot enumerate the
+    // create-stamped creator OR-set to FIND the name, so it reads the exec
+    // payload's `creator` re-carry (the C_19/C_5 pattern), falling back to the
+    // op's own signer for a creator-driven execution. Either way the candidate
+    // must be IN the machine pin — a forged re-carry credits nobody, it never
+    // redirects the credit (and a foreign exec with no re-carry simply misses
+    // the credit; the op's standing effects above are independent of it).
+    const creatorPin = CONTRIB_NAMES.creator(payload.proposalId);
+    const candidate = isNonEmptyString(payload.creator) ? payload.creator : op.signerId;
+    if (state.setContains(creatorPin, candidate)) {
+      const alphaFor = (i: number) => fromRegisterUnits(state.getRegister(CALIBRATIONS.alpha(i)) || 0) || 1;
+      const delta = dimensionDeltaFor(4, 1) * alphaFor(4);
+      try { node.addRegister(CONTRIB_NAMES.dimensionBalance(candidate, 4), 0); } catch (err) { /* exists */ }
+      const prevTally = state.getRegister(CONTRIB_NAMES.dimensionBalance(candidate, 4)) || 0;
+      state.setRegister(CONTRIB_NAMES.dimensionBalance(candidate, 4), prevTally + toRegisterUnits(delta), op.signerId);
+    }
     return 0;
   };
 }

@@ -333,7 +333,7 @@ describe('Governance handlers', () => {
     vote(state, makeOp('vote', 'alice', { proposalId: 'p1', choice: 0 }));
     vote(state, makeOp('vote', 'bob', { proposalId: 'p1', choice: 0 }));
 
-    const execute = makeExecuteHandler({ getTimeMs: () => startTime + 101, threshold: VOTE_THRESHOLD });
+    const execute = makeExecuteHandler(node, { getTimeMs: () => startTime + 101, threshold: VOTE_THRESHOLD });
     expect(execute(state, makeOp('execute', 'alice', { proposalId: 'p1' }))).toBe(0);
 
     expect(state.getRegister('proposals:p1:passed')).toBe(1);
@@ -354,7 +354,7 @@ describe('Governance handlers', () => {
     vote(state, makeOp('vote', 'alice', { proposalId: 'p1', choice: 0 }));
     vote(state, makeOp('vote', 'bob', { proposalId: 'p1', choice: 1 }));
 
-    const execute = makeExecuteHandler({ getTimeMs: () => startTime + 101, threshold: VOTE_THRESHOLD });
+    const execute = makeExecuteHandler(node, { getTimeMs: () => startTime + 101, threshold: VOTE_THRESHOLD });
     expect(execute(state, makeOp('execute', 'alice', { proposalId: 'p1' }))).toBe(0);
 
     expect(state.getRegister('proposals:p1:passed')).toBe(0);
@@ -377,7 +377,7 @@ describe('Governance handlers', () => {
     vote(state, makeOp('vote', 'v2', { proposalId: 'p1', choice: 0 }));
     vote(state, makeOp('vote', 'v3', { proposalId: 'p1', choice: 1 }));
 
-    const execute = makeExecuteHandler({ getTimeMs: () => startTime + 101, threshold: VOTE_THRESHOLD });
+    const execute = makeExecuteHandler(node, { getTimeMs: () => startTime + 101, threshold: VOTE_THRESHOLD });
     expect(execute(state, makeOp('execute', 'v1', { proposalId: 'p1' }))).toBe(0);
 
     expect(state.getRegister('proposals:p1:passed')).toBe(1);
@@ -399,7 +399,7 @@ describe('Governance handlers', () => {
       expect(vote(state, makeOp('vote', v, { proposalId: 'p1', choice }))).toBe(0);
     });
 
-    const execute = makeExecuteHandler({ getTimeMs: () => startTime + 101, threshold: VOTE_THRESHOLD });
+    const execute = makeExecuteHandler(node, { getTimeMs: () => startTime + 101, threshold: VOTE_THRESHOLD });
     expect(execute(state, makeOp('execute', 'a', { proposalId: 'p1' }))).toBe(0);
 
     expect(state.getRegister('proposals:p1:passed')).toBe(0);

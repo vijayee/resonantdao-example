@@ -259,7 +259,12 @@ export const useDaoStore = defineStore('dao', () => {
     if (!dao.value || submitting.value) return;
     submitting.value = true;
     try {
-      const bytes = await dao.value.execute(username.value, { proposalId });
+      // The C_4 re-carry (slice #6k): the mirror is the creator's source —
+      // every replayed create op recorded it — so a third-party execution
+      // still credits the proposal's true creator (the create handler is the
+      // one place the machine meets the creator's signature).
+      const creator = dao.value.getProposalCreator(proposalId);
+      const bytes = await dao.value.execute(username.value, creator ? { proposalId, creator } : { proposalId });
       await serverClient.submitOp(bytesToBase64(bytes));
       await safeExecuteRemote(bytes);
       status.set('Execution submitted.', 'success');

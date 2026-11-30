@@ -42,6 +42,15 @@ export interface VotePayload {
 
 export interface ExecutePayload {
   proposalId: string;
+  // The adopted-governance credit (slice #6k, C_4): the creator's name,
+  // re-carried by the client from its proposalCreators mirror when a THIRD
+  // party fires the execute op (the C_19/C_5 pattern — the handler cannot
+  // enumerate the create-stamped creator OR-set to FIND the name, so it rides
+  // the payload and the handler pins it against CONTRIB_NAMES.creator, a
+  // forged re-carry crediting nobody). ABSENT (or for a creator-signed exec)
+  // the credit's candidate is the op's own signer. The field never affects
+  // the exec op's standing effects — a wrong name merely names no credit.
+  creator?: string;
 }
 
 export interface AddMemberPayload {
