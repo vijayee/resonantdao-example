@@ -2343,6 +2343,10 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   // driven by the standing helper (targeted submit → verify → settle).
   const nurtureSummary1 = 'Nurture e2e demo I ' + Math.floor(Math.random() * 10000);
   await runWizardCycle(iris, june, '2', nurtureSummary1, 'the nurtured record checks out', 'accepting the nurtured record');
+  // The chips live on /account — the standing reads there (the declare left
+  // alice on /custodians, the settle wizard left iris on the lifecycle page).
+  await nav(alice.page, '/account');
+  await nav(iris.page, '/account');
   const aliceC3AfterFirst = await chipText(alice.page, 'C_3');
   const irisC2AfterFirst = await chipText(iris.page, 'C_2');
   console.log('NURTURE TALLIES: alice', aliceC3AfterFirst, '| iris', irisC2AfterFirst);
@@ -2356,6 +2360,8 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   // keeps the chip standing.
   const nurtureSummary2 = 'Nurture e2e demo II ' + Math.floor(Math.random() * 10000);
   await runWizardCycle(iris, karl, '2', nurtureSummary2, 'the second nurtured record checks out too', 'accepting the second nurtured record');
+  await nav(alice.page, '/account');
+  await nav(iris.page, '/account');
   const aliceC3AfterSecond = await chipText(alice.page, 'C_3');
   const irisC2AfterSecond = await chipText(iris.page, 'C_2');
   console.log('NURTURE CAP: alice', aliceC3AfterSecond, '| iris', irisC2AfterSecond);
@@ -2372,6 +2378,8 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   await runRoundSpineStep(alice, 'publish', null, null, 'Open');
   const nurtureSummary3 = 'Nurture e2e demo III ' + Math.floor(Math.random() * 10000);
   await runWizardCycle(iris, lena, '2', nurtureSummary3, 'the round-three nurtured record checks out', 'accepting the round-three nurtured record');
+  await nav(alice.page, '/account');
+  await nav(iris.page, '/account');
   const aliceC3BeforeThird = chipValue(aliceC3AfterSecond);
   const irisC2AfterThird = await chipText(iris.page, 'C_2');
   const aliceC3AfterThird = await chipText(alice.page, 'C_3');
