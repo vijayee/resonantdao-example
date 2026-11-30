@@ -198,6 +198,7 @@
       "file": "bpmn/c00-fool.bpmn",
       "title": "C_0 Fool — Entry",
       "badge": "specified",
+      "live": true,
       "description": "Rewards being first to step into genuinely new territory. The first step itself is recorded but pays nothing — it earns value only once a reviewer confirms it was real.",
       "whoActs": [
         "A reviewer checks the first step"
@@ -561,6 +562,7 @@
       "file": "bpmn/c11-justice.bpmn",
       "title": "C_11 Justice — Audits",
       "badge": "proposed",
+      "live": true,
       "description": "Rewards running fairness audits, which stay human-only during the early phase. Missed care, mediation, or upkeep triggers back-pay, re-tuning, or rule retirement.",
       "whoActs": [
         "A person runs the fairness audit"
