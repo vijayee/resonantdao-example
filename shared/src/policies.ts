@@ -125,6 +125,16 @@ export const CONTRIB_NAMES = {
   // pattern). The two shapes distinguish on the payload's `crisisId` field.
   crisisTie: (contributionId: string) => `contrib:${contributionId}:crisis`,
   crisisSeverity: (contributionId: string) => `contrib:${contributionId}:sev`,
+  // C_12's reframe pins (slice #6m): `reframedTie(id)` is the tied proposal's
+  // OR-set (the pin the verify gate reads the re-carry against — the C_19
+  // pattern), and `reframeTotal(id)`/`reframeLeader(id)` are the submit-time
+  // SNAPSHOT of the tied decision's state (the summed option-vote counters
+  // and the leading option's INDEX + 1 — the winner-register idiom: 0 = no
+  // leader; index 0's winner reads 1). The verify gate recomputes the same
+  // read and pays only on the leader delta.
+  reframedTie: (contributionId: string) => `contrib:${contributionId}:reframe`,
+  reframeTotal: (contributionId: string) => `contrib:${contributionId}:rtotal`,
+  reframeLeader: (contributionId: string) => `contrib:${contributionId}:rleader`,
   // C_4's pin (adopted governance, slice #6k): `creator(proposalId)` holds the
   // CREATE op's signer (the one-element OR-set, tag `create:${signer}`) — the
   // machine's authorship stamp the execute handler reads the credited

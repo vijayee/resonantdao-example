@@ -19,6 +19,28 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value !== '';
 }
 
+// The tied decision's live read (slice #6m, C_12) — the vote handler's own
+// tally idiom (each option's PNCounter via the optionCount register) read
+// with the execute handler's winner idiom: the strict-greater scan means the
+// LOWEST max-index wins a tie, byte-identical to `proposalWinner`. The
+// leader is -1 only when the proposal holds ZERO votes (a never-minted
+// leader) — the snapshot's and the gate's "no leader yet" truth.
+function reframeRead(state: HandlerState, proposalId: string): { total: number; leader: number } {
+  const optionCount = state.getRegister(TOKEN_NAMES.proposalOptionCount(proposalId)) || 0;
+  let total = 0;
+  let leaderIdx = -1;
+  let leaderCount = 0;
+  for (let i = 0; i < optionCount; i++) {
+    const count = state.getPNCounter(TOKEN_NAMES.optionVoteCount(proposalId, i)) || 0;
+    total += count;
+    if (count > leaderCount) {
+      leaderCount = count;
+      leaderIdx = i;
+    }
+  }
+  return { total, leader: leaderIdx };
+}
+
 function isValidProposalType(value: unknown): value is ProposalType {
   return value === 'direct' || value === 'quadratic';
 }
@@ -416,6 +438,75 @@ const CLAIM_RULES: Record<number, ClaimRule> = {
       state.setRegister(sevReg, payload.severity as number, signerId);
     },
   },
+  // C_12 Hanged Man (slice #6m): the REFRAME claim — a claim whose paying bar
+  // is the machine's DECISION state. The filer ties a REAL proposal (the tie
+  // is REQUIRED — a reframe without a live decision is noise); the submit
+  // handler snapshots the tied decision (reframeTotal: the summed
+  // option-vote counters; reframeLeader: the leading option's index + 1, 0 =
+  // no leader — a zero-vote poll snapshots honestly all-zero); the claim's
+  // single completing verify RECOMPUTES the same read and passes only on the
+  // STRONG delta: the leader must EXIST at snapshot or at verify AND differ
+  // (leader unchanged, or a pause whose snapshot never minted a leader and
+  // whose verify still holds none, is -1 — sitting earns nothing; a leader
+  // minted from none IS the flip, the unset→set edge, because the
+  // recomputed leader only ever reads set when ≥1 vote stands). The re-carry
+  // is pinned against the submit-stamped reframedTie set (the C_19 pattern —
+  // a claim re-pointed at a DIFFERENT proposal is a forged tie, even if that
+  // proposal's leader genuinely flipped). The credit is the FILER's C_12
+  // tally (match × alphaFor(12) × harm) — the classification dim pays no
+  // $RES bounty and no bonus (the credit is the tally's sole write).
+  12: {
+    // The milestone shape's named-checker requirement rides along (C_7/C_9's
+    // rule verbatim): the single gate must be NAMED at submit (untargeted →
+    // -1 at the #4c gate anyway; the rule keeps the shape explicit).
+    submitOk: (state, payload) => {
+      if (!Array.isArray(payload.verifiers) || payload.verifiers.length === 0) {
+        return false; // the named-checker shape (C_7's rule verbatim)
+      }
+      const tie = payload.proposalId;
+      return isNonEmptyString(tie) && state.setContains(STATE_NAMES.proposals, tie);
+    },
+    tieSets: (contributionId) => [CONTRIB_NAMES.reframedTie(contributionId)],
+    stamp: (state, payload, signerId) => {
+      // The tie stamp (the pin the verify gate reads) + the decision
+      // SNAPSHOT: the machine's own read of the tied proposal's option-vote
+      // registers, taken exactly once at submit (the execute handler's idiom
+      // — per-option PNCounters via the optionCount register; the strict-
+      // greater scan means the LOWEST max-index wins a tie, byte-identical
+      // to proposalWinner's). The leader register stores index + 1 (0 = no
+      // leader yet — the winner-register idiom that keeps a zero-vote poll's
+      // unset state off the winner's index 0).
+      state.setAdd(
+        CONTRIB_NAMES.reframedTie(payload.contributionId),
+        payload.proposalId as string,
+        `submit:reframe:${signerId}`
+      );
+      const snapshot = reframeRead(state, payload.proposalId as string);
+      state.setRegister(CONTRIB_NAMES.reframeTotal(payload.contributionId), snapshot.total, signerId);
+      if (snapshot.leader >= 0) {
+        state.setRegister(CONTRIB_NAMES.reframeLeader(payload.contributionId), snapshot.leader + 1, signerId);
+      }
+    },
+    verifyGate: (node, state, payload) => {
+      try { node.addORSet(CONTRIB_NAMES.reframedTie(payload.contributionId)); } catch (err) { /* exists */ }
+      const tie = payload.proposalId;
+      if (!isNonEmptyString(tie) || !state.setContains(CONTRIB_NAMES.reframedTie(payload.contributionId), tie)) {
+        return false; // forged re-carry: re-pointed, or absent on a tie-required claim
+      }
+      const snapshotLeader = (state.getRegister(CONTRIB_NAMES.reframeLeader(payload.contributionId)) || 0) - 1;
+      const now = reframeRead(state, tie);
+      // THE STRONG DELTA: the leader must exist at snapshot or at verify AND
+      // differ. unset→set (a leader minted from none) counts — the
+      // recomputed read is set only when ≥1 vote stands; set→the same set is
+      // the pause.
+      if (snapshotLeader < 0 && now.leader < 0) {
+        return false;
+      }
+      return snapshotLeader !== now.leader;
+    },
+    creditTarget: (payload) => payload.submitter,
+    creditDim: 12,
+  },
 };
 
 // Every schema starts with a submit step whose op is 'submit_contribution',
@@ -501,6 +592,13 @@ export function makeSubmitContributionHandler(
     // machine's "un-sized" state (only a 16-detection's completing pass
     // writes the RAW severity; nothing else ever writes here).
     try { node.addRegister(CONTRIB_NAMES.crisisSeverity(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
+    // C_12's snapshot registers (slice #6m): declared for EVERY contribution —
+    // the reframe's stamp (below, in the claim rule's stamp hook) writes them
+    // at submit and the verify gate re-reads them; the 0 initials are the
+    // machine's no-snapshot state (a zero-vote poll's leader register
+    // STAYS 0 — the unset is the truth the gate's delta math reads).
+    try { node.addRegister(CONTRIB_NAMES.reframeTotal(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
+    try { node.addRegister(CONTRIB_NAMES.reframeLeader(payload.contributionId), 0); } catch (err) { /* ignore duplicate */ }
     state.setAdd(CONTRIB_NAMES.owner(payload.contributionId), op.signerId, `submit:owner:${op.signerId}`);
     const verifyStep = schema.steps.find((s) => s.op === 'verify_contribution')!;
     try { node.addRegister(CONTRIB_NAMES.verifyCount(payload.contributionId), verifyStep.requirement.count); } catch (err) { /* ignore duplicate */ }

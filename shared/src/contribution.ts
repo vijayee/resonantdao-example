@@ -33,9 +33,11 @@ export const DIMENSION_COUNT = 22 as const;
 // (exposure, slice #6f — the corroboration shape), C_7 (driving's
 // milestone claim, slice #6g — the two-verify-step shape), C_9
 // (discovery, slice #6h — the milestone shape with the OPTIONAL adoption
-// tie) and C_16 (crisis response, slice #6j — ONE dimension riding TWO
+// tie), C_16 (crisis response, slice #6j — ONE dimension riding TWO
 // shapes: the detection pays nothing and is SIZED at its verify, the
-// response ties a verified-sized crisis and pays severity-scaled). The
+// response ties a verified-sized crisis and pays severity-scaled) and
+// C_12 (Hanged Man, slice #6m — the single-verify reframe: the tied
+// proposal's leader must FLIP the submit snapshot). The
 // remaining embedded dims: C_0/C_11/C_17/C_4 (slices #6d/#6i/#6k — moments
 // the existing ops already machine-exist) and C_3 (slice #6l — the nurture
 // share: the mentor's tally reads the mentee's credited tallies at their
@@ -53,7 +55,7 @@ export const DIMENSIONS: DimensionDef[] = [
   { index: 9,  code: 'C_9',  name: 'Hermit',     cls: 'Discovering', implemented: true,  pickable: true },
   { index: 10, code: 'C_10', name: 'Wheel',      cls: 'Cycling',     implemented: false, pickable: false },
   { index: 11, code: 'C_11', name: 'Justice',    cls: 'Weighing',    implemented: true,  pickable: false },
-  { index: 12, code: 'C_12', name: 'Hanged Man', cls: 'Re-seeing',   implemented: false, pickable: false },
+  { index: 12, code: 'C_12', name: 'Hanged Man', cls: 'Re-seeing',   implemented: true,  pickable: true },
   { index: 13, code: 'C_13', name: 'Death',      cls: 'Ending',      implemented: false, pickable: false },
   { index: 14, code: 'C_14', name: 'Temperance', cls: 'Balancing',   implemented: false, pickable: false },
   { index: 15, code: 'C_15', name: 'Devil',      cls: 'Exposing',    implemented: true,  pickable: true },
@@ -243,7 +245,7 @@ export const DEFAULT_SCHEMA: DimensionSchema = {
 };
 
 export const SCHEMAS: Map<number, DimensionSchema> = new Map();
-for (const dimIndex of [1, 2, 5, 7, 9, 15, 16, 18, 19]) {
+for (const dimIndex of [1, 2, 5, 7, 9, 12, 15, 16, 18, 19]) {
   SCHEMAS.set(dimIndex, {
     dimIndex,
     schemaVersion: SCHEMA_VERSION,
@@ -254,6 +256,9 @@ for (const dimIndex of [1, 2, 5, 7, 9, 15, 16, 18, 19]) {
       // milestone N completes only when milestone N−1 has, by the step
       // register's own ordering (machine-guaranteed already). C_9 rides the
       // SAME shape (the discovery claim's machinery is C_7's verbatim).
+      // C_12 (slice #6m) rides the plain single-verify walk — the reframe is
+      // ONE decisive act: the snapshot's leader must flip by the claim's
+      // single completing gate.
       ...(dimIndex === 7 || dimIndex === 9 ? [C7_VERIFY_2] : []),
       SETTLE_STEP,
     ],
