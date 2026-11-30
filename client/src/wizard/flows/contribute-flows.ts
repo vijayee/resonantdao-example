@@ -116,6 +116,7 @@ const DIM_DESCS: Record<number, string> = {
   7: 'drove something across its milestones — two verified gates, one same-name checker, credited once at the last',
   9: 'discovered something real — the milestone walk plus an optional tie to an executed decision of yours, worth a +5 $RES adoption bonus',
   16: 'stabilize a verified crisis — the response credit scales with its verified severity (pick nothing to report one, which earns nothing but a verified sizing)',
+  12: 'a reframe that flips a real decision — the decision’s leader must move after you file',
 };
 
 export function dimensionOptions(): Array<{ value: string; label: string; desc: string }> {
@@ -125,17 +126,19 @@ export function dimensionOptions(): Array<{ value: string; label: string; desc: 
     .map((d) => ({ value: String(d.index), label: `${d.code} ${d.name} — ${d.cls}`, desc: DIM_DESCS[d.index] ?? '' }));
 }
 
-// The claim tie steps' mirror read (slices #6a/#6e/#6h/#6j): the store's known
+// The claim tie steps' mirror read (slices #6a/#6e/#6h/#6j/#6m): the store's known
 // members, the viewer, the machine-ACCEPTED contributions (id + submitter) —
 // the C_19/C_5 picks screen by them (the tie must be a contribution whose
 // status register is the machine's accepted, and each rule further screens
 // ownership inside claimTieSteps) — the VIEWER'S EXECUTED proposals (ids;
 // the C_9 adopt pick's options, the machine's executed state via the mirror),
-// and the VERIFIED-SIZED crises of ANY member (ids; the C_16 crisis pick's
+// the VERIFIED-SIZED crises of ANY member (ids; the C_16 crisis pick's
 // options, the severity register's nonzero reads via the dao accessor — the
-// same machine truth the submit gate reads; slice #6j). All values are the
-// raw ids (LOW-cosmetic: the picker prints the raw ids; the review line shows
-// the mapped summary/title).
+// same machine truth the submit gate reads; slice #6j), and EVERY live
+// proposal of ANY member (ids + titles + creators; the C_12 reframe pick's
+// options — the tie is REQUIRED, slice #6m). All values are the raw ids
+// (LOW-cosmetic: the pick prints the id or the mirrored title; the review
+// line shows the mapped summary/title).
 function claimTieWorld(ds: ReturnType<typeof useDaoStore>) {
   void ds.tick;
   const d = ds.dao;
@@ -153,6 +156,17 @@ function claimTieWorld(ds: ReturnType<typeof useDaoStore>) {
       ? d.getContributions()
         .filter((e) => e.record.dims['16'] !== undefined && d.getCrisisSeverity(e.record.contributionId) !== null)
         .map((e) => e.record.contributionId)
+      : [],
+    // EVERY live proposal of any member (ids + titles + creators; the C_12
+    // reframe pick's options — the tie is REQUIRED, any decision may be
+    // reframed). The creator's name rides the proposalCreators mirror (the
+    // #6h pattern; the C_4 re-carry's accessor).
+    proposals: d
+      ? d.getProposals().map((p) => ({
+          id: p.proposalId,
+          title: p.title,
+          creator: d.getProposalCreator(p.proposalId) ?? '',
+        }))
       : [],
   };
 }
@@ -200,8 +214,8 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
     ],
     submit: async (a, files) => {
       const named = (a.verifiers ?? '').split(',').filter(Boolean);
-      // The claim's ties ride (slices #6a/#6e) ONLY on a claim type —
-      // the 5-arg call (byte-identical payload) for every other type.
+      // The claim's ties ride (slices #6a/#6e/#6h/#6j/#6m) ONLY on a claim
+      // type — the 5-arg call (byte-identical payload) for every other type.
       const dim = Number(a.dim);
       const ties = dim === 19
         ? { recognized: (a.recognized ?? '').trim(), recordId: (a.record ?? '').trim() }
@@ -216,7 +230,12 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
               // rides NOTHING — that absence IS the detection shape (the
               // machine dispatches on the payload's `crisisId` presence).
               ? { crisisId: (a.crisis ?? '').trim() || undefined }
-              : undefined;
+              : dim === 12
+                // The REQUIRED reframe tie (slice #6m): the chosen decision's
+                // raw id rides the payload as `proposalId` (the machine's
+                // snapshot at submit pins it).
+                ? { proposalId: (a.reframe ?? '').trim() || undefined }
+                : undefined;
       const id = await ds.submitContribution((a.summary ?? '').trim(), dim, files?.['evidence'] ?? null, (a.evidence ?? '').trim(), named, ties);
       if (!id) throw new Error('The contribution did not record — check the message below the page.');
       onSubmitted(id);
@@ -233,7 +252,7 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
 // emptiness is the absence rendering itself.
 function claimReviewLines(ds: ReturnType<typeof useDaoStore>, a: FlowAnswers): string[] {
   const dim = Number(a.dim);
-  if (dim !== 19 && dim !== 5 && dim !== 9 && dim !== 16) return [];
+  if (dim !== 19 && dim !== 5 && dim !== 9 && dim !== 16 && dim !== 12) return [];
   void ds.tick;
   const lines: string[] = [];
   if (a.recognized) lines.push(`Recognized: ${a.recognized}`);
@@ -251,6 +270,12 @@ function claimReviewLines(ds: ReturnType<typeof useDaoStore>, a: FlowAnswers): s
     // the raw id rides along the same way (the LOW-cosmetic review standard).
     const crisis = (ds.dao?.getContributions() ?? []).find((e) => e.record.contributionId === a.crisis);
     lines.push(`Stabilized crisis: ${crisis ? `"${crisis.record.summary}" (${a.crisis})` : a.crisis}`);
+  }
+  if (a.reframe) {
+    // The reframe tie (slice #6m) mapped to its TITLE through the proposal
+    // mirror — the raw id rides along the same way.
+    const reframe = (ds.dao?.getProposals() ?? []).find((p) => p.proposalId === a.reframe);
+    lines.push(`Tied decision: ${reframe ? `"${reframe.title}" (${a.reframe})` : a.reframe}`);
   }
   return lines;
 }

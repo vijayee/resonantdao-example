@@ -111,6 +111,7 @@ describe('claimTieSteps — the claim flows walk their ties per the dim answer',
     ],
     executedProposals: ['p-mine', 'p-theirs'],
     sizedCrises: ['c-sized'],
+    proposals: [{ id: 'p-mine', title: 'Fund the garden', creator: 'alice' }],
   };
 
   it('C_19 keeps its two picks: the recognized member (non-self) + the recognizer’s OWN accepted records', () => {
@@ -195,5 +196,30 @@ describe('claimTieSteps — the claim flows walk their ties per the dim answer',
     // With options present the machine gate mirrors the pick: exactly 1.
     expect(validateStep(crisis, {})).not.toBeNull();
     expect(validateStep(crisis, { crisis: 'c-sized' })).toBeNull();
+  });
+
+  it('C_12 gains the REFRAME pick: every proposal of ANY member as a choice — the id rides as the value, the label names it (slice #6m)', () => {
+    // The tie is REQUIRED: any existing decision may be reframed (not just the
+    // viewer's own — a reframe may move someone else's live poll), so the
+    // step is a single-select CHOICE (the labeled kind — one exactly, the
+    // answer rides the raw proposal id into the payload).
+    const steps = claimTieSteps(12, {}, { ...world, proposals: [
+      { id: 'p-one', title: 'Fund the garden', creator: 'alice' },
+      { id: 'p-two', title: 'Adopt the ritual', creator: 'bob' },
+    ] });
+    expect(steps).toHaveLength(1);
+    expect((steps[0] as Extract<FlowStep, { kind: 'choice' }>).id).toBe('reframe');
+    expect((steps[0] as Extract<FlowStep, { kind: 'choice' }>).options).toEqual([
+      { value: 'p-one', label: 'Fund the garden — by alice' },
+      { value: 'p-two', label: 'Adopt the ritual — by bob' },
+    ]);
+    // The choice gate: exactly one decision must be picked.
+    expect(validateStep(steps[0], {})).toBe('Choose one to continue.');
+    expect(validateStep(steps[0], { reframe: 'p-one' })).toBeNull();
+    // An EMPTY decision world offers nothing — Next stays unpassable (the
+    // machine's submit gate mirrors it: a nonexistent tie is -1).
+    const dry = claimTieSteps(12, {}, { ...world, proposals: [] });
+    expect((dry[0] as Extract<FlowStep, { kind: 'choice' }>).options).toEqual([]);
+    expect(validateStep(dry[0], {})).not.toBeNull();
   });
 });

@@ -401,18 +401,21 @@ export const useDaoStore = defineStore('dao', () => {
         // Targeted verification (slice #4c): when names are picked, the
         // payload carries them (count-exact validation lives in the handler).
         ...(verifiers.length > 0 ? { verifiers } : {}),
-        // Claim ties (slices #6a/#6e/#6h/#6j): the claim's partner member +
-        // the tied record, C_9's OPTIONAL adopted proposal, or C_16's
-        // OPTIONAL crisis tie — only on a claim dim, where the submit
-        // handler validates them. Per-shape fields: recognized (C_19) /
-        // taught (C_5) with recordId the shared tie; proposalId rides alone
-        // on C_9; crisisId rides alone on C_16 — ABSENT on the empty pick
-        // (the optional pick's count-0 validly submits the DETECTION, the
-        // same no-field rule the machine dispatches on).
+        // Claim ties (slices #6a/#6e/#6h/#6j/#6m): the claim's partner member +
+        // the tied record, C_9's OPTIONAL adopted proposal, C_16's
+        // OPTIONAL crisis tie, or C_12's REQUIRED reframe target — only on a
+        // claim dim, where the submit handler validates them. Per-shape
+        // fields: recognized (C_19) / taught (C_5) with recordId the shared
+        // tie; proposalId rides alone on C_9; crisisId rides alone on C_16 —
+        // ABSENT on the empty pick (the optional pick's count-0 validly
+        // submits the DETECTION, the same no-field rule the machine
+        // dispatches on); C_12's reframe pick is a choice (always exactly
+        // one — the required tie rides whenever it is answered).
         ...(dim === 19 && ties ? { recognized: ties.recognized, recordId: ties.recordId } : {}),
         ...(dim === 5 && ties ? { taught: ties.taught, recordId: ties.recordId } : {}),
         ...(dim === 9 && ties?.proposalId ? { proposalId: ties.proposalId } : {}),
         ...(dim === 16 && ties?.crisisId ? { crisisId: ties.crisisId } : {}),
+        ...(dim === 12 && ties?.proposalId ? { proposalId: ties.proposalId } : {}),
       };
       const bytes = await dao.value.submitContribution(username.value, payload);
       await serverClient.submitOp(bytesToBase64(bytes));
@@ -501,9 +504,12 @@ export const useDaoStore = defineStore('dao', () => {
         : {}),
       // The adopted-decision re-carry (slice #6h, C_9): the claim's tie id
       // rides EVERY verify op of a C_9 record (M1 and M2 alike — the bonus
-      // hook reads the re-carry at the final gate). Absent on the no-tie
-      // claims — the payload key is dropped when the mirror never saw one.
-      ...(entry.record.dims['9'] !== undefined
+      // hook reads the re-carry at the final gate). The reframe re-carry
+      // (slice #6m, C_12) rides the same key on every verify op of a C_12
+      // record — the leader-delta gate reads it against the submit-stamped
+      // reframedTie pin. Absent on the no-tie C_9 claims — the payload key
+      // is dropped when the mirror never saw one.
+      ...(entry.record.dims['9'] !== undefined || entry.record.dims['12'] !== undefined
         ? { proposalId: entry.proposalTie }
         : {}),
       // The crisis op (slice #6j, C_16): the mirror's `crisisId` draws the

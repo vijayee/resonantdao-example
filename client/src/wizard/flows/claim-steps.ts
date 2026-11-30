@@ -35,6 +35,13 @@ import { FlowStep } from '../types';
 //     claim is a RESPONSE (exactly 1 must be ticked); with none the pick is
 //     empty and count 0 passes Next straight through — the plain DETECTION
 //     walk (stabilize vs. report, the payload's `crisisId` drawing the line).
+//   - C_12 (slice #6m): the REFRAME pick — the tie is REQUIRED (any live
+//     decision may be reframed, of ANY member: a reframe may move someone
+//     else's poll), so the step is a single-select CHOICE whose options ride
+//     the raw proposal id as the value and name the decision in the label
+//     (the creator rides the proposalCreators mirror). An empty decision
+//     world leaves Next unpassable — the machine's submit gate mirrors it
+//     (a nonexistent tie is -1).
 // The exact count-1 members picks are the flow's validation (Choose exactly
 // 1); EMPTY options leave Next unpassable — the machine's gate mirrors it
 // (EXCEPT a count-0 members step: exactly 0 is the valid pick there).
@@ -44,6 +51,7 @@ export interface ClaimTieWorld {
   acceptedContributions: Array<{ id: string; submitter: string }>; // the mirror's accepted records
   executedProposals: string[]; // the viewer's EXECUTED proposals (ids; slice #6h)
   sizedCrises: string[]; // the VERIFIED-SIZED crises of ANY member (ids; slice #6j)
+  proposals: Array<{ id: string; title: string; creator: string }>; // EVERY live proposal (ids + labels; slice #6m)
 }
 
 export function claimTieSteps(
@@ -105,6 +113,21 @@ export function claimTieSteps(
         kind: 'members' as const, id: 'crisis', title: 'Which verified crisis does this stabilize? (pick none to report one)',
         options: world.sizedCrises,
         count: world.sizedCrises.length > 0 ? 1 : 0,
+      },
+    ];
+  }
+  if (dim === 12) {
+    // The REQUIRED reframe pick (slice #6m): every live proposal of ANY
+    // member — the raw id as the value (the payload's `proposalId`), the
+    // decision named in the label through the mirror (the creator's name
+    // rides the proposalCreators map). Single-select: exactly one decision.
+    return [
+      {
+        kind: 'choice' as const, id: 'reframe', title: 'Which decision does this reframe?',
+        options: world.proposals.map((p) => ({
+          value: p.id,
+          label: `${p.title} — by ${p.creator}`,
+        })),
       },
     ];
   }
