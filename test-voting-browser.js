@@ -566,6 +566,9 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   let karl = null;
   let lena = null;
   let milo = null;
+  let nora = null;
+  let omar = null;
+  let quinn = null;
   try {
   const aliceName = 'alice_e2e_' + Math.floor(Math.random() * 10000);
   const bobName = 'bob_e2e_' + Math.floor(Math.random() * 10000);
@@ -2390,6 +2393,188 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   }
   console.log('NURTURE ARC: declared, capped, cycle-gated');
 
+
+  // --- C_12 reframe arc (slice #6m) ---
+  // The DECISION-DELTA claim: the tied proposal's leading option must FLIP
+  // after the snapshot. Fresh pairs per the standing convention: nora (the
+  // reframe FILER), omar (her SINGLE named verifier — the claim rides one
+  // plain gate), quinn (the second of the two votes that flip the leader).
+  // Choreography: nora creates the direct proposal and votes 'Water' (the
+  // leader exists at the snapshot); her C_12 wizard offers EXACTLY the live
+  // proposals (the reframe pick, the id as the value, the review mapping the
+  // title); the claim files BEFORE the flip (the snapshot's truth is the
+  // point); omar + quinn then vote 'Fire' → the leader moves; omar's single
+  // check completes the claim (the gate passes: the recomputed leader
+  // differs from the snapshot's); nora's C_12 chip EXACT and her $RES EXACTLY
+  // 0 (the classification dim pays tallies only — her C_0 first-proven
+  // credit rides tally-only beside it), omar +2 for the check.
+  console.log('Reframe: nora files the C_12 pre-flip; omar + quinn move the leader');
+  const noraName = 'nora_e2e_' + Math.floor(Math.random() * 10000);
+  const omarName = 'omar_e2e_' + Math.floor(Math.random() * 10000);
+  const quinnName = 'quinn_e2e_' + Math.floor(Math.random() * 10000);
+  nora = await runUser(noraName);
+  console.log('Fourteenth page registered:', noraName);
+  omar = await runUser(omarName);
+  console.log('Fifteenth page registered:', omarName);
+  quinn = await runUser(quinnName);
+  console.log('Sixteenth page registered:', quinnName);
+
+  // nora's $RES seat: fresh member, EXACTLY 0 (the arc's tally-only pin).
+  await nav(nora.page, '/account');
+  await nora.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const noraResBefore = Number(((await nora.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (noraResBefore !== 0) {
+    throw new Error(`nora's pre-arc $RES balance should be EXACTLY 0 for a fresh member, got '${noraResBefore}'`);
+  }
+
+  // THE DECISION: a direct proposal with two options. nora votes 'Water' —
+  // the leader EXISTS at the snapshot (the unset→set edge stays out of this
+  // arc; jest's V-12-E pins that edge).
+  await nav(nora.page, '/proposals');
+  const reframeId = await createProposal(nora.page, 'Water or Fire', 'direct', 'Water, Fire');
+  console.log('Created the reframe target proposal', reframeId);
+  let waterLanded = false;
+  for (let attempt = 0; !waterLanded && attempt < 15; attempt++) {
+    await voteOption(nora.page, reframeId, 'Water');
+    const tallies = await getOptionTallies(nora.page, reframeId);
+    waterLanded = tallies[0] === '1';
+  }
+  if (!waterLanded) {
+    throw new Error(`nora's snapshot-era Water vote never landed`);
+  }
+
+  // THE CLAIM: the wizard's reframe pick drives like the other tie steps —
+  // the DERIVED picker carries C_12 (implemented ∧ schema-wired ∧ pickable),
+  // the single-select choice offers EXACTLY the live proposals with the id
+  // as the value, and the review line maps the tie to its title.
+  const reframeSummary = 'Reframe e2e demo ' + Math.floor(Math.random() * 10000);
+  await nav(nora.page, '/contribute');
+  await nora.page.click('#new-contribution-btn');
+  const reframeFlow = nora.page.locator('.wizard-flow[data-flow-id="contribute-new"]');
+  await reframeFlow.waitFor({ state: 'visible', timeout: 10000 });
+  await reframeFlow.locator('.wizard-option[value="12"]').check();
+  await reframeFlow.locator('.wizard-next').click();
+  const reframeTarget = reframeFlow.locator(`.wizard-option--reframe[value="${reframeId}"]`);
+  let reframeTargetOffered = false;
+  for (let attempt = 0; !reframeTargetOffered && attempt < 10; attempt++) {
+    reframeTargetOffered = (await reframeTarget.count()) > 0;
+    if (!reframeTargetOffered) await nora.page.waitForTimeout(1000);
+  }
+  if (!reframeTargetOffered) {
+    throw new Error(`The reframe pick never offered the live proposal (${reframeId})`);
+  }
+  await reframeTarget.check();
+  await reframeFlow.locator('.wizard-next').click();
+  await reframeFlow.locator('.wizard-member--verifiers').first().waitFor({ state: 'visible', timeout: 10000 });
+  await reframeFlow.locator(`.wizard-member--verifiers[value="${omarName}"]`).check();
+  await reframeFlow.locator('.wizard-next').click();
+  await reframeFlow.locator('textarea').fill(reframeSummary);
+  await reframeFlow.locator('.wizard-next').click();
+  await reframeFlow.locator('.wizard-evidence-pointer').fill('https://example.com/evidence/reframe');
+  await reframeFlow.locator('.wizard-next').click();
+  await reframeFlow.locator('.wizard-submit').waitFor({ state: 'visible', timeout: 10000 });
+  const reframeReview = (await reframeFlow.locator('#wizard-review').textContent()) ?? '';
+  if (!reframeReview.includes('Type: 12')) {
+    throw new Error(`Reframe claim review missing the C_12 type line: ${reframeReview}`);
+  }
+  if (!reframeReview.includes(`Tied decision: "Water or Fire" (${reframeId})`)) {
+    throw new Error(`Reframe claim review missing the tied-decision line (title + the tie id): ${reframeReview}`);
+  }
+  await reframeFlow.locator('.wizard-submit').click();
+  await nora.page.waitForURL(/\/contribute\/[0-9a-f-]{36}$/, { timeout: 30000 });
+  console.log('Submitted reframe claim:', nora.page.url().split('/contribute/')[1]);
+  const reframeSettleFlow = nora.page.locator('.wizard-flow[data-flow-id="settle"]');
+
+  // THE FLIP: two Fire votes after the snapshot move the leader (the direct
+  // poll allows one vote per member — omar and quinn are the pair of fresh
+  // voters). omar voting first is fine: voting bars nothing of his later
+  // verify (the reciprocity pairs are check-vs-check only).
+  let fireFlipped = false;
+  for (let attempt = 0; !fireFlipped && attempt < 15; attempt++) {
+    await voteOption(omar.page, reframeId, 'Fire');
+    const tallies = await getOptionTallies(omar.page, reframeId);
+    fireFlipped = tallies[1] === '1';
+  }
+  let quinnLanded = false;
+  for (let attempt = 0; !quinnLanded && attempt < 15; attempt++) {
+    await voteOption(quinn.page, reframeId, 'Fire');
+    const tallies = await getOptionTallies(quinn.page, reframeId);
+    quinnLanded = tallies[1] === '2';
+  }
+  const reframeTallies = await getOptionTallies(omar.page, reframeId);
+  if (!fireFlipped || !quinnLanded) {
+    throw new Error(`The flip votes never landed; tallies ${JSON.stringify(reframeTallies)}`);
+  }
+  if (JSON.stringify(reframeTallies) !== JSON.stringify(['1', '2'])) {
+    throw new Error(`Expected the leader flipped to Fire ['1','2'], got ${JSON.stringify(reframeTallies)}`);
+  }
+  console.log('THE FLIP: the Fire votes landed; the leader moved past the snapshot');
+
+  // omar's single gate: the pass walks the leader-delta gate (the honest
+  // re-carry rides the mirror's proposalTie) and completes the claim — the
+  // settle flow mounting on nora's page is the round-trip's proof.
+  let reframeChecked = false;
+  for (let attempt = 0; !reframeChecked && attempt < 15; attempt++) {
+    await runContributionFlow(omar, reframeSummary, 'verify', { choiceValue: 'yes', textValue: 'the decision’s leader moved past the snapshot' });
+    reframeChecked = await reframeSettleFlow
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+  }
+  if (!reframeChecked) {
+    const statusBar = await omar.page.locator('#status').textContent();
+    throw new Error(`The reframe claim's verify never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+
+  // nora settles (she stays on the lifecycle page) → the pill flips.
+  let reframeSettled = false;
+  for (let attempt = 0; !reframeSettled && attempt < 15; attempt++) {
+    await completeFlow(nora.page, 'settle', { textValue: 'accepting the reframe' });
+    reframeSettled = await nora.page
+      .locator('.lc-pill--accepted')
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+  }
+  if (!reframeSettled) {
+    const statusBar = await nora.page.locator('#status').textContent();
+    throw new Error(`The reframe claim's pill never flipped to accepted. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('CONTRIBUTION STATUS PILL: accepted (reframe arc)');
+
+  // THE FILER'S CHIP, 'C_12 Re-seeing — 1' EXACT (element-scoped — the
+  // established standard): match 1 × the unset alpha default 1 × harm none
+  // = 1, credited once at the single completing gate.
+  await nav(nora.page, '/account');
+  const reframeChip = nora.page.locator('#dim-tallies .tally:has-text("C_12")');
+  let reframeTallySeen = false;
+  for (let attempt = 0; !reframeTallySeen && attempt < 15; attempt++) {
+    reframeTallySeen = (await reframeChip.count()) > 0;
+    if (!reframeTallySeen) await nora.page.waitForTimeout(1000);
+  }
+  if (!reframeTallySeen) throw new Error(`nora's C_12 tally missing from #dim-tallies after the reframe arc`);
+  const reframeTally = (await reframeChip.textContent()).trim();
+  console.log('REFRAME TALLY:', reframeTally);
+  if (reframeTally !== 'C_12 Re-seeing — 1') {
+    throw new Error(`nora's C_12 tally should read 'C_12 Re-seeing — 1' (match 1 x alpha 1 x harm none), got '${reframeTally}'`);
+  }
+
+  // THE $RES INVARIANT: the reframe claim moved NO money to the filer (her
+  // balance stands EXACTLY where the fresh-member read left it — the C_0
+  // first-proven credit beside the gate is tally-only); the verifier carries
+  // EXACTLY the standing +2 for his single check.
+  await nav(nora.page, '/account');
+  await nora.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const noraResAfter = Number(((await nora.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (noraResAfter !== noraResBefore) {
+    throw new Error(`nora's $RES moved across the reframe arc (before ${noraResBefore}, after ${noraResAfter}) — the C_12 claim must be tally-only`);
+  }
+  await nav(omar.page, '/account');
+  await omar.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const omarRes = Number(((await omar.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (omarRes !== 2) {
+    throw new Error(`omar (the reframe verifier) should hold EXACTLY +2 $RES for his check, got '${omarRes}'`);
+  }
+  console.log('REFRAME RES INVARIANT: the filer moved no $RES; the verifier carries +2');
+
   console.log('Smoke test passed');
   } catch (err) {
     // Dump per-page diagnostics so failures stay legible: the status bar
@@ -2397,7 +2582,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     // route-scoped in the SPA, so each read gets a short timeout — a page
     // sitting on a route without that node just reports its route instead of
     // stalling the dump for 30s.
-    for (const [name, u] of [['alice', alice], ['bob', bob], ['carol', carol], ['dave', dave], ['eve', eve], ['frank', frank], ['gina', gina], ['harry', harry], ['iris', iris], ['june', june], ['karl', karl], ['lena', lena], ['milo', milo]]) {
+    for (const [name, u] of [['alice', alice], ['bob', bob], ['carol', carol], ['dave', dave], ['eve', eve], ['frank', frank], ['gina', gina], ['harry', harry], ['iris', iris], ['june', june], ['karl', karl], ['lena', lena], ['milo', milo], ['nora', nora], ['omar', omar], ['quinn', quinn]]) {
       if (!u?.page) continue;
       try {
         console.log(`[${name} status]`, await u.page.locator('#status').textContent({ timeout: 2000 }));
@@ -2410,7 +2595,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     }
     throw err;
   } finally {
-    for (const u of [alice, bob, carol, dave, eve, frank, gina, harry, iris, june, karl, lena, milo]) {
+    for (const u of [alice, bob, carol, dave, eve, frank, gina, harry, iris, june, karl, lena, milo, nora, omar, quinn]) {
       if (u) { try { await u.browser.close(); } catch (err) { /* already closed */ } }
     }
   }
