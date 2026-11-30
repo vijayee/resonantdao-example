@@ -2575,6 +2575,375 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   }
   console.log('REFRAME RES INVARIANT: the filer moved no $RES; the verifier carries +2');
 
+
+  // --- C_8 dispute resolution arc (slice #6n) ---
+  // The MULTI-PARTY claim: dave resolves a dispute between carol and eve.
+  // The wizard drives the two disputant picks (the second screens the first),
+  // the reviewer is harry (a fresh reciprocity pair for dave: harry has only
+  // ever checked iris's work); the resolution's verify turn carries the added
+  // SIZING step (the C_16 pattern). The parties sign from THEIR OWN tabs —
+  // the Accept turn mounts on the lifecycle page of every named disputant —
+  // and the SETTLE stays server-gated until BOTH signatures stand: dave's
+  // premature settle (after carol alone) is rejected by the machine (the
+  // status message is the server-checked leg). dave settles → his C_8 chip
+  // reads the severity scale EXACTLY: severity 3 × 0.5 → ×1.5 ('C_8
+  // Resolving — 1.5'); the disputants earn nothing (no C_8 chips) and no
+  // money moves to anyone (tally-only; the verifier's standing +2 rides his
+  // own balance).
+  console.log('Dispute: dave resolves carol vs eve; both parties sign their own tabs');
+  const disputeSummary = 'Dispute resolution e2e demo ' + Math.floor(Math.random() * 10000);
+  await nav(dave.page, '/contribute');
+  await dave.page.click('#new-contribution-btn');
+  const disputeFlow = dave.page.locator('.wizard-flow[data-flow-id="contribute-new"]');
+  await disputeFlow.waitFor({ state: 'visible', timeout: 10000 });
+  await disputeFlow.locator('.wizard-option[value="8"]').check();
+  await disputeFlow.locator('.wizard-next').click();
+  // The FIRST disputant pick (count 1): carol.
+  await disputeFlow.locator('.wizard-member--partyA').first().waitFor({ state: 'visible', timeout: 10000 });
+  await disputeFlow.locator(`.wizard-member--partyA[value="${carolName}"]`).check();
+  await disputeFlow.locator('.wizard-next').click();
+  // The SECOND disputant pick: the first pick's screens — carol is NEVER
+  // offered again (the negative render; only eve remains in the two-member
+  // pool minus dave minus carol).
+  const partyBPick = disputeFlow.locator('.wizard-member--partyB').first();
+  await partyBPick.waitFor({ state: 'visible', timeout: 10000 });
+  const carolOfferedTwice = await disputeFlow.locator(`.wizard-member--partyB[value="${carolName}"]`).count();
+  if (carolOfferedTwice !== 0) {
+    throw new Error('The second disputant pick offered carol again — the partyA screen never landed');
+  }
+  await disputeFlow.locator(`.wizard-member--partyB[value="${eveName}"]`).check();
+  await disputeFlow.locator('.wizard-next').click();
+  await disputeFlow.locator('.wizard-member--verifiers').first().waitFor({ state: 'visible', timeout: 10000 });
+  await disputeFlow.locator(`.wizard-member--verifiers[value="${harryName}"]`).check();
+  await disputeFlow.locator('.wizard-next').click();
+  await disputeFlow.locator('textarea').fill(disputeSummary);
+  await disputeFlow.locator('.wizard-next').click();
+  await disputeFlow.locator('.wizard-evidence-pointer').fill('https://example.com/evidence/dispute');
+  await disputeFlow.locator('.wizard-next').click();
+  await disputeFlow.locator('.wizard-submit').waitFor({ state: 'visible', timeout: 10000 });
+  const disputeReview = (await disputeFlow.locator('#wizard-review').textContent()) ?? '';
+  if (!disputeReview.includes(`Disputants: ${carolName} & ${eveName}`)) {
+    throw new Error(`Dispute review missing the disputants line: ${disputeReview}`);
+  }
+  await disputeFlow.locator('.wizard-submit').click();
+  await dave.page.waitForURL(/\/contribute\/[0-9a-f-]{36}$/, { timeout: 30000 });
+  console.log('Submitted dispute resolution:', dave.page.url().split('/contribute/')[1]);
+  const disputeSettleFlow = dave.page.locator('.wizard-flow[data-flow-id="settle"]');
+
+  // harry's verify turn: the rail carries the sizing step ('How severe?',
+  // the exact dot — the element-level render the C_16 arc pinned), and the
+  // drive ticks the severity radios at EXACTLY 3.
+  await openContribution(harry, disputeSummary);
+  const harryVerifyFlow = harry.page.locator('.wizard-flow[data-flow-id="verify"]');
+  let disputeDotSeen = false;
+  for (let attempt = 0; !disputeDotSeen && attempt < 15; attempt++) {
+    disputeDotSeen = (await harryVerifyFlow.locator('.wizard-flow__dot:text-is("How severe?")').count()) > 0;
+    if (!disputeDotSeen) {
+      await openContribution(harry, disputeSummary);
+      if ((await harryVerifyFlow.locator('.wizard-flow__dot:text-is("How severe?")').count()) === 0) await harry.page.waitForTimeout(1000);
+      continue;
+    }
+  }
+  if (!disputeDotSeen) {
+    throw new Error(`harry's verify flow rail never carried the 'How severe?' sizing step`);
+  }
+  let disputeChecked = false;
+  for (let attempt = 0; !disputeChecked && attempt < 15; attempt++) {
+    await runContributionFlow(harry, disputeSummary, 'verify', { choiceValue: 'yes', textValue: 'the resolution sizes the dispute', severity: '3' });
+    disputeChecked = await disputeSettleFlow
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!disputeChecked) await harry.page.waitForTimeout(1000);
+  }
+  if (!disputeChecked) {
+    const statusBar = await harry.page.locator('#status').textContent();
+    throw new Error(`The dispute resolution's verify never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('RESOLUTION SIZED: harry upheld at severity 3');
+
+  // The parties' waiting line BEFORE any signature (carol's page — she is
+  // named by the claim payload, so the row is hers to open): the settle
+  // phase renders the acceptance count from the machine's accepted set.
+  await openContribution(carol, disputeSummary);
+  let noneYetSeen = false;
+  for (let attempt = 0; !noneYetSeen && attempt < 15; attempt++) {
+    noneYetSeen = await carol.page
+      .locator(".lc-phase__wait:text-is(\"awaiting both parties' acceptance — none yet\")")
+      .count() > 0;
+    if (!noneYetSeen) await carol.page.waitForTimeout(1000);
+  }
+  if (!noneYetSeen) {
+    throw new Error(`carol's dispute page never showed the acceptance waiting line (none yet)`);
+  }
+  console.log('ACCEPTANCE LINE: awaiting both parties — none yet');
+
+  // CAROL'S TAB: the Accept turn mounts for the named disputant; her
+  // signature records through the mini confirm flow.
+  let carolAccepted = false;
+  for (let attempt = 0; !carolAccepted && attempt < 15; attempt++) {
+    await openContribution(carol, disputeSummary);
+    carolAccepted = await completeFlow(carol.page, 'accept', {});
+    if (!carolAccepted) await carol.page.waitForTimeout(1000);
+  }
+  if (!carolAccepted) {
+    const statusBar = await carol.page.locator('#status').textContent();
+    throw new Error(`carol's Accept turn never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  let carolAcceptRow = false;
+  for (let attempt = 0; !carolAcceptRow && attempt < 15; attempt++) {
+    await nav(carol.page, '/');
+    carolAcceptRow = (await carol.page.locator(`.event-row:has-text("accepts ${daveName}'s")`).count()) > 0;
+    if (!carolAcceptRow) await carol.page.waitForTimeout(1000);
+  }
+  if (!carolAcceptRow) throw new Error(`The feed never showed carol's acceptance row`);
+  console.log('PARTY SIGNATURE: carol accepted from her own tab');
+
+  // THE SETTLE GATE'S SERVER-CHECKED LEG: dave settles with ONE signature
+  // standing — the machine rejects the op (status message), the settlement
+  // does not record.
+  let gateHeld = false;
+  for (let attempt = 0; !gateHeld && attempt < 10; attempt++) {
+    await completeFlow(dave.page, 'settle', { textValue: 'settling with one signature only' });
+    gateHeld = (await dave.page.locator('#status').textContent()).includes('Settle error');
+    if (!gateHeld) await dave.page.waitForTimeout(1000);
+  }
+  if (!gateHeld) {
+    throw new Error(`dave's premature settle (one signature standing) was NOT rejected — the acceptance gate never held`);
+  }
+  console.log('SETTLE GATE: the one-signature settle was rejected by the machine');
+
+  // EVE'S TAB: the second disputant signs; the once-per-signer signatures now
+  // stand at two and her Accept turn unmounts (the signed read's negative
+  // render — the flow does not re-offer after her own acceptance).
+  let eveAccepted = false;
+  for (let attempt = 0; !eveAccepted && attempt < 15; attempt++) {
+    await openContribution(eve, disputeSummary);
+    eveAccepted = await completeFlow(eve.page, 'accept', {});
+    if (!eveAccepted) await eve.page.waitForTimeout(1000);
+  }
+  if (!eveAccepted) {
+    const statusBar = await eve.page.locator('#status').textContent();
+    throw new Error(`eve's Accept turn never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  await openContribution(eve, disputeSummary);
+  const eveAcceptAgain = await eve.page.locator('.wizard-flow[data-flow-id="accept"]').count();
+  if (eveAcceptAgain !== 0) {
+    throw new Error(`eve's Accept turn re-offered after her signed acceptance — the once-per-signer read never unmounted it`);
+  }
+  console.log('PARTY SIGNATURE: eve accepted; both signatures stand');
+
+  // dave settles (his page still on the dispute): the pill flips and the
+  // SEVERITY-SCALED chip lands — match 1 × alpha 1 × severity 3 × 0.5 = 1.5.
+  let disputeSettled = false;
+  for (let attempt = 0; !disputeSettled && attempt < 15; attempt++) {
+    await completeFlow(dave.page, 'settle', { textValue: 'accepting the signed resolution' });
+    disputeSettled = await dave.page
+      .locator('.lc-pill--accepted')
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+  }
+  if (!disputeSettled) {
+    const statusBar = await dave.page.locator('#status').textContent();
+    throw new Error(`The dispute's pill never flipped to accepted. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('CONTRIBUTION STATUS PILL: accepted (dispute arc)');
+
+  await nav(dave.page, '/account');
+  const disputeChip = dave.page.locator('#dim-tallies .tally:has-text("C_8")');
+  let disputeTallySeen = false;
+  for (let attempt = 0; !disputeTallySeen && attempt < 15; attempt++) {
+    disputeTallySeen = (await disputeChip.count()) > 0;
+    if (!disputeTallySeen) await dave.page.waitForTimeout(1000);
+  }
+  if (!disputeTallySeen) throw new Error(`dave's C_8 tally missing from #dim-tallies after the dispute arc`);
+  const disputeTally = (await disputeChip.textContent()).trim();
+  console.log('DISPUTE TALLY:', disputeTally);
+  if (disputeTally !== 'C_8 Resolving — 1.5') {
+    throw new Error(`dave's C_8 tally should read 'C_8 Resolving — 1.5' (match 1 x alpha 1 x severity 3 x 0.5), got '${disputeTally}'`);
+  }
+
+  // THE DISPUTANTS EARNT NOTHING: carol's and eve's pages carry NO C_8 chip
+  // at all (element-scoped negative renders — the signature is not a wage).
+  for (const [label, user] of [['carol', carol], ['eve', eve]]) {
+    await nav(user.page, '/account');
+    await user.page.locator('#dim-tallies').waitFor({ state: 'visible', timeout: 10000 });
+    let partyChipCount = -1;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      partyChipCount = (await user.page.locator('#dim-tallies .tally:has-text("C_8")').count());
+      if (partyChipCount === 0) break;
+      await user.page.waitForTimeout(1000);
+    }
+    if (partyChipCount !== 0) {
+      throw new Error(`${label} (an accepting disputant) carries a C_8 chip — the acceptance must pay nobody`);
+    }
+  }
+  console.log('ACCEPTANCE PAYS NOTHING: carol and eve carry no C_8 chips');
+
+
+  // --- C_6 joint-build arc (slice #6n) ---
+  // iris and carol BUILD TOGETHER: iris files naming carol as the co-builder,
+  // milo reviews (his pair with iris is fresh — milo has only ever checked
+  // lena's crisis response), and CAROL's acceptance is the ONE signature the
+  // settle gate demands (the filer never signs their own build; the premature
+  // settle is the server-checked rejection leg). The verify turn carries NO
+  // sizing step (the negative render — a joint build is not sized), and the
+  // settle splits the matched credit EVENLY: half each. (The spec's bob+
+  // carol framing moves to iris: the custodian arc's removal assert — the
+  // .remove-member first row, deterministic-bob — revokes bob's membership
+  // before this arc, and a removed member's ops die unauthorized.)
+  console.log('Joint build: iris files with carol; the co-author signs before the settle opens');
+  await nav(iris.page, '/account');
+  await iris.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  // The filer's $RES seat (a DELTA pin — iris carries the nurture arc's C_2
+  // bounties, so the seat is not zero): the joint arc itself must move none
+  // of it (the split is tally-only).
+  const irisResBeforeJoint = Number(((await iris.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (Number.isNaN(irisResBeforeJoint)) {
+    throw new Error(`iris's pre-arc $RES balance never rendered a parsable number`);
+  }
+  const jointSummary = 'Joint build e2e demo ' + Math.floor(Math.random() * 10000);
+  await nav(iris.page, '/contribute');
+  await iris.page.click('#new-contribution-btn');
+  const jointFlow = iris.page.locator('.wizard-flow[data-flow-id="contribute-new"]');
+  await jointFlow.waitFor({ state: 'visible', timeout: 10000 });
+  await jointFlow.locator('.wizard-option[value="6"]').check();
+  await jointFlow.locator('.wizard-next').click();
+  await jointFlow.locator('.wizard-member--jointWith').first().waitFor({ state: 'visible', timeout: 10000 });
+  await jointFlow.locator(`.wizard-member--jointWith[value="${carolName}"]`).check();
+  await jointFlow.locator('.wizard-next').click();
+  await jointFlow.locator('.wizard-member--verifiers').first().waitFor({ state: 'visible', timeout: 10000 });
+  await jointFlow.locator(`.wizard-member--verifiers[value="${miloName}"]`).check();
+  await jointFlow.locator('.wizard-next').click();
+  await jointFlow.locator('textarea').fill(jointSummary);
+  await jointFlow.locator('.wizard-next').click();
+  await jointFlow.locator('.wizard-evidence-pointer').fill('https://example.com/evidence/joint');
+  await jointFlow.locator('.wizard-next').click();
+  await jointFlow.locator('.wizard-submit').waitFor({ state: 'visible', timeout: 10000 });
+  const jointReview = (await jointFlow.locator('#wizard-review').textContent()) ?? '';
+  if (!jointReview.includes(`Joint with: ${carolName}`)) {
+    throw new Error(`Joint review missing the co-builder line: ${jointReview}`);
+  }
+  await jointFlow.locator('.wizard-submit').click();
+  await iris.page.waitForURL(/\/contribute\/[0-9a-f-]{36}$/, { timeout: 30000 });
+  console.log('Submitted joint build:', iris.page.url().split('/contribute/')[1]);
+
+  // gina's leg becomes milo's: NO sizing step (the negative render — a joint
+  // build is never sized; its credit reads the verified verdict, not a
+  // severity). The verify completes the claim rail (the settle step becomes
+  // current), which is what exposes the settle gate's server-checked leg
+  // below.
+  await openContribution(milo, jointSummary);
+  const jointVerifyFlow = milo.page.locator('.wizard-flow[data-flow-id="verify"]');
+  let miloFlowSeen = false;
+  for (let attempt = 0; !miloFlowSeen && attempt < 15; attempt++) {
+    miloFlowSeen = (await jointVerifyFlow.count()) > 0;
+    if (!miloFlowSeen) await openContribution(milo, jointSummary);
+  }
+  if (!miloFlowSeen) {
+    throw new Error(`milo's verify flow never rendered for the joint build`);
+  }
+  if ((await jointVerifyFlow.locator('.wizard-flow__dot:text-is("How severe?")').count()) !== 0) {
+    throw new Error(`milo's verify flow (the JOINT BUILD) carries a sizing step — a joint build is never sized`);
+  }
+  let jointChecked = false;
+  for (let attempt = 0; !jointChecked && attempt < 15; attempt++) {
+    await runContributionFlow(milo, jointSummary, 'verify', { choiceValue: 'yes', textValue: 'the joint build checks out' });
+    jointChecked = await iris.page.locator('.wizard-flow[data-flow-id="settle"]').first()
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!jointChecked) await milo.page.waitForTimeout(1000);
+  }
+  if (!jointChecked) {
+    const statusBar = await milo.page.locator('#status').textContent();
+    throw new Error(`The joint build's verify never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('JOINT BUILD VERIFIED: milo upheld the joint work');
+
+  // THE SERVER-CHECKED LEG (the co-author hasn't signed): the settle dies on
+  // the machine's acceptance gate — the status message is the proof.
+  let jointGateHeld = false;
+  for (let attempt = 0; !jointGateHeld && attempt < 10; attempt++) {
+    await completeFlow(iris.page, 'settle', { textValue: 'settling before the co-author signed' });
+    jointGateHeld = (await iris.page.locator('#status').textContent()).includes('Settle error');
+    if (!jointGateHeld) await iris.page.waitForTimeout(1000);
+  }
+  if (!jointGateHeld) {
+    throw new Error(`iris's premature settle (no co-author signature) was NOT rejected — the C_6 acceptance gate never held`);
+  }
+  console.log('SETTLE GATE: the unsigned joint build was rejected by the machine');
+
+  // CAROL'S TAB: the co-author's Accept turn mounts; she signs.
+  let coAuthorAccepted = false;
+  for (let attempt = 0; !coAuthorAccepted && attempt < 15; attempt++) {
+    await openContribution(carol, jointSummary);
+    coAuthorAccepted = await completeFlow(carol.page, 'accept', {});
+    if (!coAuthorAccepted) await carol.page.waitForTimeout(1000);
+  }
+  if (!coAuthorAccepted) {
+    const statusBar = await carol.page.locator('#status').textContent();
+    throw new Error(`carol's joint-build Accept turn never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  let coAuthorAcceptRow = false;
+  for (let attempt = 0; !coAuthorAcceptRow && attempt < 15; attempt++) {
+    await nav(carol.page, '/');
+    coAuthorAcceptRow = (await carol.page.locator(`.event-row:has-text("accepts ${irisName}'s")`).count()) > 0;
+    if (!coAuthorAcceptRow) await carol.page.waitForTimeout(1000);
+  }
+  if (!coAuthorAcceptRow) throw new Error(`The feed never showed carol's joint-build acceptance row`);
+  console.log('CO-AUTHOR SIGNATURE: carol accepted the joint build');
+
+  // iris settles (she is still on the joint page): the split fires — half each.
+  let jointSettled = false;
+  for (let attempt = 0; !jointSettled && attempt < 15; attempt++) {
+    await completeFlow(iris.page, 'settle', { textValue: 'accepting the joint build' });
+    jointSettled = await iris.page
+      .locator('.lc-pill--accepted')
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+  }
+  if (!jointSettled) {
+    const statusBar = await iris.page.locator('#status').textContent();
+    throw new Error(`The joint build's pill never flipped to accepted. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('CONTRIBUTION STATUS PILL: accepted (joint-build arc)');
+
+  // THE EVEN SPLIT: BOTH builders' C_6 chips read 'C_6 Joining — 0.5' EXACT
+  // (element-scoped — the established standard; match 1 × alpha 1 × harm
+  // none ÷ 2 = 0.5 per side).
+  const jointChip = async (page) => {
+    const chip = page.locator('#dim-tallies .tally:has-text("C_6")');
+    for (let attempt = 0; attempt < 15; attempt++) {
+      if ((await chip.count()) > 0) return (await chip.textContent()).trim();
+      await page.waitForTimeout(1000);
+    }
+    return null;
+  };
+  await nav(iris.page, '/account');
+  const irisC6 = await jointChip(iris.page);
+  await nav(carol.page, '/account');
+  const carolC6 = await jointChip(carol.page);
+  console.log('JOINT SPLIT: iris', irisC6, '| carol', carolC6);
+  if (irisC6 !== 'C_6 Joining — 0.5' || carolC6 !== 'C_6 Joining — 0.5') {
+    throw new Error(`The joint split should read 'C_6 Joining — 0.5' on BOTH builders, got iris '${irisC6}' / carol '${carolC6}'`);
+  }
+  // $RES: the settle moved NO money to either builder (tally-only) — iris's
+  // balance stands EXACTLY at its zero seat, and the reviewer earns the
+  // standing +2 for his check (his second: crisis response + joint check).
+  await nav(iris.page, '/account');
+  await iris.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const irisResAfterJoint = Number(((await iris.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  if (irisResAfterJoint !== irisResBeforeJoint) {
+    throw new Error(`iris's balance moved across the joint arc (before ${irisResBeforeJoint}, after ${irisResAfterJoint}) — the split must be tally-only`);
+  }
+  await nav(milo.page, '/account');
+  await milo.page.locator('#account-res').waitFor({ state: 'visible', timeout: 10000 });
+  const miloRes = Number(((await milo.page.locator('#account-res').textContent()).match(/([\d.]+) \$RES/) || [])[1]);
+  console.log('JOINT RES INVARIANT: the split moved no $RES; milo holds', miloRes);
+  if (miloRes !== 4) {
+    throw new Error(`milo should hold EXACTLY 4 $RES (his crisis check +2 and this joint check +2), got '${miloRes}'`);
+  }
+  console.log('JOINT-BUILD ARC: co-author signed, split split evenly');
+
   console.log('Smoke test passed');
   } catch (err) {
     // Dump per-page diagnostics so failures stay legible: the status bar
