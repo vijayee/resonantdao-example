@@ -40,24 +40,30 @@ describe('contribution registry', () => {
     // Slice #6o: C_10 joins as the fair-cycle credit (embedded on the audit
     // op — the driving member's tally, fair-gated: only a FAIR close turns
     // the wheel; never pickable).
+    // Slice #6p — THE FINAL DIMENSION SLICE: C_13 joins as the closure claim
+    // (the preserved-learning gate + the pool release) and C_14 as the
+    // holding credit (embedded on the publish op). THE BOARD CLOSES: all 22
+    // dimensions implemented ([0..21]).
     const implemented = DIMENSIONS.filter((d) => d.implemented).map((d) => d.index);
-    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, 19, 20, 21]);
+    expect(implemented.sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]);
   });
 
-  it('marks pickable only the claimable dims — C_1, C_2, C_19, C_5, C_15, C_7, C_9, C_16, C_12, C_8, C_6 (C_18 is implemented but NOT pickable)', () => {
+  it('marks pickable only the claimable dims — C_1, C_2, C_19, C_5, C_15, C_7, C_9, C_16, C_12, C_8, C_6, C_13 (C_18/C_14 are implemented but NOT pickable)', () => {
     // implemented = submittable machine rules; pickable = surfaces as a claim
     // type in the picker. C_18 is implemented (its rule is live) but NOT
     // pickable — embedded rules surface through the flows they belong to.
-    expect([...DIMENSIONS].filter((d) => d.pickable).map((d) => d.index)).toEqual([1, 2, 5, 6, 7, 8, 9, 12, 15, 16, 19]);
+    // Slice #6p: C_13 joins the picker (the closure claim); C_14 stays
+    // embedded — the holding credit rides the publish, never a picker type.
+    expect([...DIMENSIONS].filter((d) => d.pickable).map((d) => d.index)).toEqual([1, 2, 5, 6, 7, 8, 9, 12, 13, 15, 16, 19]);
   });
 
-  it('derives the picker claim list (implemented ∧ schema-wired ∧ pickable) — C_8/C_6 join the family, C_18 absent', () => {
+  it('derives the picker claim list (implemented ∧ schema-wired ∧ pickable) — C_13 joins the family, C_18/C_14 absent', () => {
     // The factory filter is contribute-flows.ts dimensionOptions()'s exact
     // derivation, asserted against the registry so a registry change that
     // flips the picker's menu fails here (the store-tick'd derivation runs
     // in the browser; the registry predicate is what it filters by).
     const pickerDims = [...DIMENSIONS.filter((d) => d.implemented && SCHEMAS.has(d.index) && d.pickable)].map((d) => d.index);
-    expect(pickerDims).toEqual([1, 2, 5, 6, 7, 8, 9, 12, 15, 16, 19]);
+    expect(pickerDims).toEqual([1, 2, 5, 6, 7, 8, 9, 12, 13, 15, 16, 19]);
   });
 
   describe('isValidDims', () => {

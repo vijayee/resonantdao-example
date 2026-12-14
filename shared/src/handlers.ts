@@ -1,5 +1,5 @@
 import { HandlerState, HandlerOperation } from 'crabs-wasm';
-import { AcceptClaimPayload, AddMemberPayload, AppealVerdictPayload, AuditRoundPayload, CastBallotPayload, CastRunoffVotePayload, CompleteRoundPayload, ContributionPayload, DeclareMentoringPayload, DeclareOrientationPayload, ExecutePayload, FinalizeElectionPayload, ProposalPayload, ProposalType, ReassignVerifiersPayload, ReckonRoundPayload, RemoveMemberPayload, SetCalibrationVersionPayload, SetRctAlphaPayload, SettleContributionPayload, StartElectionPayload, VerifyContributionPayload, VotePayload } from './types';
+import { AcceptClaimPayload, AddMemberPayload, AppealVerdictPayload, AuditRoundPayload, CastBallotPayload, CastRunoffVotePayload, CompleteRoundPayload, ContributionPayload, DeclareMentoringPayload, DeclareOrientationPayload, ExecutePayload, FinalizeElectionPayload, ProposalPayload, ProposalType, ReassignVerifiersPayload, ReckonRoundPayload, RemoveMemberPayload, SetCalibrationVersionPayload, SetHealthBandPayload, SetRctAlphaPayload, SettleContributionPayload, StartElectionPayload, VerifyContributionPayload, VotePayload } from './types';
 import {
   CALIBRATIONS, CHECK_NAMES, CONTRIB_NAMES, CUSTODIAN_SEATS, ELECTION_NAMES, RECIP_NAMES, RES_CONFIG, RES_NAMES, ROUND_NAMES, RCT_NAMES, RUNOFF_SUFFIX, runoffId, STATE_NAMES, TIMING, TOKEN_NAMES, VOTE_THRESHOLD,
 } from './policies';
@@ -689,6 +689,61 @@ const CLAIM_RULES: Record<number, ClaimRule> = {
       try { node.addRegister(coTally, 0); } catch (err) { /* exists */ }
       state.setRegister(filerTally, (state.getRegister(filerTally) || 0) + toRegisterUnits(half), signerId);
       state.setRegister(coTally, (state.getRegister(coTally) || 0) + toRegisterUnits(half), signerId);
+    },
+  },
+  // C_13 Death (slice #6p): the CLOSURE claim — the resource system's release
+  // side. The claim walks the standard single-verify schema (submit → verify
+  // → settle) with the PRESERVED-LEARNING GATE: the payload's `learning`
+  // string is REQUIRED at submit (non-empty after trim — an empty closure is
+  // machine-rejected, the "staged endings earn no credit" gate) and stamps
+  // into the claim's learning OR-set, the permanent record. There is NO tie
+  // re-carry (the gate itself is the gate, the C_15 shape) — a forged carry
+  // cannot exist. At the claim's final completing verify (the pass path):
+  // the filer's C_13 tally rides the standing credit loop (match ×
+  // alphaFor(13) × harm — the C_5 recipient shape), and the stampVerify hook
+  // fires THE RELEASE: the resource pool register += match and the claim's
+  // releasedIn register stamps the round CURRENT at the release (the publish
+  // side reads the entries' dims; this register holds the release's own
+  // round). No $RES moves (the classification dim pays no bounty).
+  13: {
+    // The learning check: present, non-empty, and non-whitespace — the gate
+    // runs BEFORE any declaration loop (all-or-nothing), so a staged closure
+    // declares nothing.
+    submitOk: (_state, payload) => {
+      const learning = payload.learning;
+      return isNonEmptyString(learning) && learning.trim() !== '';
+    },
+    tieSets: (contributionId) => [CONTRIB_NAMES.learning(contributionId)],
+    stamp: (state, payload, signerId) => {
+      state.setAdd(
+        CONTRIB_NAMES.learning(payload.contributionId),
+        payload.learning as string,
+        `submit:learning:${signerId}`
+      );
+    },
+    verifyGate: () => true, // the learning IS the record; no re-carry to pin
+    creditTarget: (payload) => payload.submitter,
+    creditDim: 13,
+    // THE RELEASE (the pool): the ending releases its resources. The pool
+    // register accumulates in PER-MILLE units — toRegisterUnits(match) past
+    // the raw prev (the standing idiom: declare-first, raw/unset read 0, one
+    // rounding per delta, never a read-scale-write cycle). The release is
+    // the PLAIN match — NOT alpha-scaled and NOT harm-scaled: the resources
+    // left the room whatever the calibration weight or the harm verdict says
+    // about the ending's cleanliness (the tally beside it is where the
+    // verdict bites). releasedIn stamps the round current at this verify.
+    stampVerify: (node, state, payload, signerId) => {
+      const match = payload.dims?.['13'] ?? 0;
+      if (match <= 0) {
+        return; // no match, no release
+      }
+      const poolReg = CONTRIB_NAMES.resourcePool();
+      try { node.addRegister(poolReg, 0); } catch (err) { /* exists */ }
+      const prev = state.getRegister(poolReg) || 0;
+      state.setRegister(poolReg, prev + toRegisterUnits(match), signerId);
+      const releasedReg = CONTRIB_NAMES.releasedIn(payload.contributionId);
+      try { node.addRegister(releasedReg, 0); } catch (err) { /* exists */ }
+      state.setRegister(releasedReg, state.getRegister(ROUND_NAMES.current()) || 1, signerId);
     },
   },
 };
@@ -2354,6 +2409,55 @@ export function makeSetCalibrationVersionHandler(
   };
 }
 
+// Custodian op 'set_health_band' (slice #6p, C_14): update the resource
+// pool's healthy band. The custodian gate lives in the POLICIES line
+// ('role:custodian' — the wasm refuses a member's op before the handler,
+// the same way set_rct_alpha/remove_member gate). Validation: integers with
+// 0 ≤ min ≤ max (and 0 ≤ max). THE UNIT: the band registers store the
+// LOGICAL integers RAW (the crisis-severity unit — reading 3 means 3), and
+// the readers convert the POOL side against them (the units-bridge comment
+// in complete_round). A min of 0 is accepted but reads as the [1,5] default
+// (the unset/0 read ambiguity complete_round documents). The set bumps a
+// bandVersion register and appends the band explanation record (the
+// every-decision invariant — set_rct_alpha's pattern; unique tag per
+// version, since CRABS dedupes setAdd by tag).
+export function makeSetHealthBandHandler(
+  node: { addRegister(name: string, initial?: number): void; addORSet(name: string): void }
+) {
+  return (state: HandlerState, op: HandlerOperation): number => {
+    const payload: SetHealthBandPayload = JSON.parse(op.payload || '{}');
+    const min = payload.min;
+    const max = payload.max;
+    if (
+      !Number.isInteger(min) || !Number.isInteger(max) ||
+      min < 0 || max < 0 || min > max
+    ) {
+      return -1;
+    }
+    // Declare before write (real wasm: setRegister on an undeclared resource
+    // throws resource_not_found; re-declare is a safe duplicate_operation).
+    try { node.addRegister(CALIBRATIONS.healthBandVersion(), 0); } catch (err) { /* ignore duplicate */ }
+    try { node.addRegister(CALIBRATIONS.healthMin(), 0); } catch (err) { /* ignore duplicate */ }
+    try { node.addRegister(CALIBRATIONS.healthMax(), 0); } catch (err) { /* ignore duplicate */ }
+    const newBandVersion = (state.getRegister(CALIBRATIONS.healthBandVersion()) || 0) + 1;
+    state.setRegister(CALIBRATIONS.healthBandVersion(), newBandVersion, op.signerId);
+    state.setRegister(CALIBRATIONS.healthMin(), min, op.signerId);
+    state.setRegister(CALIBRATIONS.healthMax(), max, op.signerId);
+    // Explanation record (invariant: every decision emits an explanation
+    // record). Element is the JSON record; the tag is deterministic and
+    // unique per band version (CRABS OR-Sets dedupe by tag — the
+    // `alpha:${version}` pattern).
+    const explanation = {
+      min,
+      max,
+      bandVersion: newBandVersion,
+    };
+    try { node.addORSet(CALIBRATIONS.explanations()); } catch (err) { /* ignore duplicate / node-init declared */ }
+    state.setAdd(CALIBRATIONS.explanations(), JSON.stringify(explanation), `band:${newBandVersion}`);
+    return 0;
+  };
+}
+
 // Round-spine op 'audit_round' (C_10): a member audits the current round
 // against the current Justice calibration. A fair audit opens the reckon
 // step; an unfair audit records the round's debt and completes it with NO
@@ -2591,13 +2695,82 @@ export function makeCompleteRoundHandler(
       state.setRegister(RCT_NAMES.balance(target), prev + toRegisterUnits(amount), op.signerId);
     }
 
+    // --- THE RESOURCE SYSTEM'S HOLDING BRANCH (slice #6p, C_14 Temperance) ---
+    // The pool's health at publish gates the round's holding credit and ticks
+    // the stall gateway. THE UNITS BRIDGE (the chosen idiom, pinned in the
+    // c13-c14 suite): the POOL register accumulates per-mille units (the
+    // release writes toRegisterUnits(match) — one rounding, no
+    // read-scale-write), while the BAND registers store the custodian's
+    // LOGICAL integers RAW (the crisis-severity unit — set_health_band stamps
+    // 3 as 3, never 3000). The comparison therefore converts the POOL side
+    // once with fromRegisterUnits and compares against the band's raw
+    // integers; the band side is never scaled.
+    const poolLevel = fromRegisterUnits(state.getRegister(CONTRIB_NAMES.resourcePool()) || 0);
+    // The band defaults (the healthy [1,5]) ride the same || idiom the alpha
+    // reads use — an unset register reads 0 on every replica. (Known edge,
+    // accepted by design: getRegister cannot distinguish unset from
+    // declared-0, so a custodian-set min of 0 reads as the default 1 in this
+    // comparison — set_health_band still accepts min 0 per its validation.)
+    const healthMin = state.getRegister(CALIBRATIONS.healthMin()) || 1;
+    const healthMax = state.getRegister(CALIBRATIONS.healthMax()) || 5;
+    const inBand = poolLevel >= healthMin && poolLevel <= healthMax;
+    // The holding credit (in-band only): every dims-13 ENTRY of the round's
+    // aggregation payload pays its attribution member the C_14 holding tally
+    // — match × alphaFor(14), riding the harm-ADJUSTED dims exactly like the
+    // RCT aggregation above (a voided closure contributes nothing, so
+    // match 0 skips and the tally register is never even created). The
+    // attribution follows the standing rule (entry.recipient ?? submitter —
+    // a closure is a self-claim, so this is the submitter). The credit is
+    // EXTRA beside the entry's standard RCT aggregation (its own dim
+    // register) — the double-credit trace in the c13-c14 suite pins both.
+    if (inBand) {
+      for (const entry of harmAdjusted) {
+        const match = entry.dims['13'] ?? 0;
+        if (match <= 0) {
+          continue;
+        }
+        const delta = match * alphaFor(14);
+        const tallyReg = CONTRIB_NAMES.dimensionBalance(entry.recipient ?? entry.submitter, 14);
+        try { node.addRegister(tallyReg, 0); } catch (err) { /* exists */ }
+        state.setRegister(tallyReg, (state.getRegister(tallyReg) || 0) + toRegisterUnits(delta), op.signerId);
+      }
+    }
+    // THE STALL GATEWAY: out-of-band publishes tick (prev + 1); in-band
+    // publishes reset to 0 (the alarm answered). A stall ≥ 2 writes the
+    // round's OWN explanation record — the visible alarm the design leaves
+    // to the humans to answer (the band is custodian-set).
+    const stallReg = CONTRIB_NAMES.healthStall();
+    try { node.addRegister(stallReg, 0); } catch (err) { /* exists */ }
+    const prevStall = state.getRegister(stallReg) || 0;
+    const stall = inBand ? 0 : prevStall + 1;
+    state.setRegister(stallReg, stall, op.signerId);
+
     try { node.addORSet(ROUND_NAMES.explanations(round)); } catch (err) { /* wired at init; lazy here */ }
     const nowMs = config.getTimeMs ? config.getTimeMs() : Date.now();
+    if (!inBand && stall >= 2) {
+      const stallRecord = {
+        stepId: 'stall',
+        round,
+        pool: poolLevel,
+        band: { min: healthMin, max: healthMax },
+        stall,
+        at: nowMs,
+      };
+      // Unique tag per round × stall level (CRABS dedupes setAdd by tag — a
+      // bare stall tag would collapse the next alarm's record).
+      state.setAdd(ROUND_NAMES.explanations(round), JSON.stringify(stallRecord), `stall:${round}:${stall}`);
+    }
     const record = {
       stepId: 'complete',
       round,
       entryCount: payload.entries.length,
       totals: Object.fromEntries(totals),
+      // The resource receipt (slice #6p): the publish's pool/band/stall facts
+      // ride the standing record (canonical, the mirror-and-devtools read).
+      pool: poolLevel,
+      healthBand: { min: healthMin, max: healthMax },
+      inBand,
+      stall,
       alphaVersion: state.getRegister(CALIBRATIONS.alphaVersion()) || 1,
       calibrationVersion: state.getRegister(CALIBRATIONS.calibrationVersion()) || 1,
       at: nowMs,

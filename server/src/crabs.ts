@@ -21,6 +21,7 @@ import {
   makeReckonRoundHandler,
   makeRemoveMemberHandler,
   makeSetCalibrationVersionHandler,
+  makeSetHealthBandHandler,
   makeSetRctAlphaHandler,
   makeSettleContributionHandler,
   makeStartElectionHandler,
@@ -79,6 +80,9 @@ export class DaoNode {
     this.node.setPolicy('reckon_round', POLICIES.reckon_round);
     this.node.setPolicy('complete_round', POLICIES.complete_round);
     this.node.setPolicy('set_rct_alpha', POLICIES.set_rct_alpha);
+    // The resource band (slice #6p, C_14): the pool's health band is a
+    // custodian setting — the pairing mirrors set_rct_alpha on both nodes.
+    this.node.setPolicy('set_health_band', POLICIES.set_health_band);
     this.node.setPolicy('set_calibration_version', POLICIES.set_calibration_version);
 
     this.node.registerHandlerJs('add_member', makeAddMemberHandler());
@@ -103,6 +107,7 @@ export class DaoNode {
     this.node.registerHandlerJs('reckon_round', makeReckonRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('complete_round', makeCompleteRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('set_rct_alpha', makeSetRctAlphaHandler(this.node));
+    this.node.registerHandlerJs('set_health_band', makeSetHealthBandHandler(this.node));
     this.node.registerHandlerJs('set_calibration_version', makeSetCalibrationVersionHandler(this.node));
   }
 

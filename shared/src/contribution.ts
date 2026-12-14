@@ -45,7 +45,15 @@ export const DIMENSION_COUNT = 22 as const;
 // share: the mentor's tally reads the mentee's credited tallies at their
 // ACCEPTED settle; embedded like the rest, never a picker type) and C_10
 // (slice #6o — the fair-cycle credit: the audit driver's tally, credited on
-// the FAIR close only — an unfair one records the round debt and retries).
+// the FAIR close only — an unfair one records the round debt and retries) and
+// C_13 (slice #6p — the closure claim: the preserved-learning gate at submit,
+// the standing tally at the verify and THE RELEASE — the resources the ending
+// lets go ride the pool register). THE BOARD CLOSES with C_14 (slice #6p —
+// the holding credit: the publish side pays every round's dims-13 entry when
+// the released pool sits in the custodian band, and the stall gateway ticks
+// when it does not — embedded like the other non-picker rules, never a
+// picker type). Slice #6p's registry pin: ALL 22 dimensions implemented
+// ([0..21] — the final dimension slice).
 export const DIMENSIONS: DimensionDef[] = [
   { index: 0,  code: 'C_0',  name: 'Fool',       cls: 'Crossing',    implemented: true,  pickable: false },
   { index: 1,  code: 'C_1',  name: 'Magician',   cls: 'Building',    implemented: true,  pickable: true },
@@ -60,8 +68,8 @@ export const DIMENSIONS: DimensionDef[] = [
   { index: 10, code: 'C_10', name: 'Wheel',      cls: 'Cycling',     implemented: true,  pickable: false },
   { index: 11, code: 'C_11', name: 'Justice',    cls: 'Weighing',    implemented: true,  pickable: false },
   { index: 12, code: 'C_12', name: 'Hanged Man', cls: 'Re-seeing',   implemented: true,  pickable: true },
-  { index: 13, code: 'C_13', name: 'Death',      cls: 'Ending',      implemented: false, pickable: false },
-  { index: 14, code: 'C_14', name: 'Temperance', cls: 'Balancing',   implemented: false, pickable: false },
+  { index: 13, code: 'C_13', name: 'Death',      cls: 'Ending',      implemented: true,  pickable: true },
+  { index: 14, code: 'C_14', name: 'Temperance', cls: 'Balancing',   implemented: true,  pickable: false },
   { index: 15, code: 'C_15', name: 'Devil',      cls: 'Exposing',    implemented: true,  pickable: true },
   { index: 16, code: 'C_16', name: 'Tower',      cls: 'Responding',  implemented: true,  pickable: true },
   { index: 17, code: 'C_17', name: 'Star',       cls: 'Meaning',     implemented: true,  pickable: false },
@@ -249,7 +257,10 @@ export const DEFAULT_SCHEMA: DimensionSchema = {
 };
 
 export const SCHEMAS: Map<number, DimensionSchema> = new Map();
-for (const dimIndex of [1, 2, 5, 6, 7, 8, 9, 12, 15, 16, 18, 19]) {
+// Slice #6p: C_13 Death rides the standard single-verify walk (submit →
+// verify → settle); C_14 Temperance wires NO schema — its credit lives in
+// the complete_round handler (embedded, never a picker type).
+for (const dimIndex of [1, 2, 5, 6, 7, 8, 9, 12, 13, 15, 16, 18, 19]) {
   SCHEMAS.set(dimIndex, {
     dimIndex,
     schemaVersion: SCHEMA_VERSION,

@@ -33,6 +33,9 @@ export const POLICIES = {
   // ops — an unnamed policy line defaults to admin-only and members refuse.
   reassign_verifiers: 'role:member OR role:custodian',
   set_rct_alpha: 'role:custodian',
+  // The resource band (slice #6p, C_14): the pool's health band is a
+  // custodian setting — the class line mirrors the other custodian ops.
+  set_health_band: 'role:custodian',
   set_calibration_version: 'role:custodian',
   audit_round: 'role:member OR role:custodian',
   reckon_round: 'role:member OR role:custodian',
@@ -198,6 +201,25 @@ export const CONTRIB_NAMES = {
   resolutionParties: (claimId: string) => `contrib:${claimId}:rparties`,
   resolutionSeverity: (claimId: string) => `contrib:${claimId}:rsev`,
   jointWith: (claimId: string) => `contrib:${claimId}:jwith`,
+  // The resource system (slice #6p, C_13/C_14):
+  //   resourcePool()  — the POOL register: the level of released resources
+  //                     alive in the DAO. Every verified closure releases
+  //                     its match into it (per-mille accumulated,
+  //                     fromRegisterUnits on the read); the custodian band
+  //                     and the stall gateway read it at publish.
+  //   healthStall()   — the stall gateway's tick register: 0 in-band (reset
+  //                     at publish), prev + 1 out-of-band; a ≥ 2 stall is
+  //                     the round's visible alarm.
+  //   learning(id)    — C_13's preserved learning OR-set: the submit handler
+  //                     stamps the payload's REQUIRED learning text into it
+  //                     (the permanent record; staged endings are
+  //                     machine-rejected at submit, never stamped).
+  //   releasedIn(id)  — C_13's release attribution: stamped at the final
+  //                     verify with the round CURRENT at the release.
+  resourcePool: () => 'pool:resources',
+  healthStall: () => 'health:stall',
+  learning: (contributionId: string) => `contrib:${contributionId}:learning`,
+  releasedIn: (contributionId: string) => `contrib:${contributionId}:released`,
 } as const;
 
 export const ROUND_NAMES = {
@@ -230,6 +252,14 @@ export const CALIBRATIONS = {
   calibrationVersion: () => 'config:calibration_version',
   voteBase: () => 'config:vote_base',
   voteCap: () => 'config:weight_cap',
+  // The health band (slice #6p, C_14): the custodian set_health_band op's
+  // registers. The band stores the LOGICAL integers RAW (the crisis-severity
+  // unit — no per-mille scaling); readers convert the POOL side instead. The
+  // || 1 / || 5 defaults (the healthy [1,5] band) ride the same idiom the
+  // alpha reads use: an unset register reads 0.
+  healthMin: () => 'config:health_min',
+  healthMax: () => 'config:health_max',
+  healthBandVersion: () => 'config:health_band_ver',
   explanations: () => 'config:alpha_explanations',
 } as const;
 

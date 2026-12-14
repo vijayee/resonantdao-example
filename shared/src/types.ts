@@ -145,6 +145,12 @@ export interface ContributionPayload {
   // the shared jointWith set (the verify/settle re-carry pins) and the
   // co-author alone into the shared claimParties set (the accept op's pin).
   jointWith?: string;
+  // The preserved learning (slice #6p, C_13): REQUIRED on C_13 claims at
+  // submit — what was learned/preserved by ending (non-empty; whitespace-only
+  // is machine-rejected: "staged endings earn no credit"). The submit handler
+  // stamps it into the claim's learning OR-set (the permanent record). Absent
+  // on every other claim — the gate keys on the dims-13 branch.
+  learning?: string;
 }
 
 // Acceptance (slice #6n, C_8/C_6): the ONE generic multi-party op. Any
@@ -294,6 +300,15 @@ export interface ReassignVerifiersPayload {
 export interface SetRctAlphaPayload {
   weights: Record<string, number>; // sparse: dimension index -> alpha in (0, 10]
   version: string;                 // alpha version label, recorded in the explanation record
+}
+
+// The resource band (slice #6p, C_14): op 'set_health_band'. Custodian-only
+// (the policy line gates; the handler validates the integers). The band's
+// registers store the LOGICAL integers RAW — the readers convert the POOL
+// side against them.
+export interface SetHealthBandPayload {
+  min: number; // the band's lower edge (integer ≥ 0)
+  max: number; // the band's upper edge (integer ≥ 0, ≥ min)
 }
 
 export interface SetCalibrationVersionPayload {
