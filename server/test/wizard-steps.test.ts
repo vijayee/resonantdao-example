@@ -261,4 +261,18 @@ describe('claimTieSteps — the claim flows walk their ties per the dim answer',
     expect(validateStep(joint, {})).not.toBeNull();
     expect(validateStep(joint, { jointWith: 'carol' })).toBeNull();
   });
+
+  it('C_13 gains the REQUIRED learning text step (slice #6p): the shell’s non-empty text gate mirrors the machine’s preserved-learning rule', () => {
+    const steps = claimTieSteps(13, {}, world);
+    expect(steps).toHaveLength(1);
+    const learning = steps[0];
+    expect(learning.kind).toBe('text');
+    expect((learning as Extract<FlowStep, { kind: 'text' }>).id).toBe('learning');
+    // The machine rejects an empty learning at submit (-1 — staged endings
+    // earn no credit); the shell's text-step validation blocks Next exactly
+    // the same way, so an empty closure never reaches the picker's submit.
+    expect(validateStep(learning, {})).not.toBeNull();
+    expect(validateStep(learning, { learning: '   ' })).not.toBeNull();
+    expect(validateStep(learning, { learning: 'what ending taught' })).toBeNull();
+  });
 });

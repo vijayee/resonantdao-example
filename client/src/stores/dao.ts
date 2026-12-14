@@ -1,7 +1,7 @@
 import { ref, shallowRef, computed } from 'vue';
 import { defineStore } from 'pinia';
 import {
-  ProposalPayload, ReassignVerifiersPayload, VotePayload, StartElectionPayload, VerifyContributionPayload,
+  ProposalPayload, ReassignVerifiersPayload, SetHealthBandPayload, VotePayload, StartElectionPayload, VerifyContributionPayload,
   ServerMessage,
 } from '@shared/types';
 import {
@@ -373,7 +373,7 @@ export const useDaoStore = defineStore('dao', () => {
     evidenceFile: File | null,
     evidenceText: string,
     verifiers: string[] = [],
-    ties?: { recognized?: string; taught?: string; recordId?: string; proposalId?: string; crisisId?: string; partyA?: string; partyB?: string; jointWith?: string }
+    ties?: { recognized?: string; taught?: string; recordId?: string; proposalId?: string; crisisId?: string; partyA?: string; partyB?: string; jointWith?: string; learning?: string }
   ): Promise<string | null> {
     if (!dao.value || submitting.value) return null;
     submitting.value = true;
@@ -427,6 +427,11 @@ export const useDaoStore = defineStore('dao', () => {
         // submit gates mirror the pickers' exact counts).
         ...(dim === 8 && ties ? { partyA: ties.partyA, partyB: ties.partyB } : {}),
         ...(dim === 6 && ties?.jointWith ? { jointWith: ties.jointWith } : {}),
+        // The preserved learning (slice #6p, C_13): the closure's REQUIRED
+        // learning text — the shell's non-empty text gate has already passed
+        // it; the machine re-gates the trimmed field at submit (an empty
+        // closure is -1, staged endings earn no credit).
+        ...(dim === 13 && ties ? { learning: ties.learning } : {}),
       };
       const bytes = await dao.value.submitContribution(username.value, payload);
       await serverClient.submitOp(bytesToBase64(bytes));
@@ -843,6 +848,34 @@ export const useDaoStore = defineStore('dao', () => {
     }
   }
 
+  // ---- the resource band op (slice #6p, C_14) ----
+
+  // The custodian's band set from the /custodians Weights panel: the boolean
+  // contract like every op. The custodian gate is client-side here
+  // (isCustodian — the machine's policy line 'role:custodian' re-gates
+  // server-side exactly like set_rct_alpha) and the integer validation lives
+  // in the machine's handler (the panel screens the obvious bad bands first).
+  async function setHealthBand(min: number, max: number): Promise<boolean> {
+    const d = dao.value;
+    if (!d || submitting.value || !isCustodian.value) return false;
+    submitting.value = true;
+    try {
+      const payload: SetHealthBandPayload = { min, max };
+      const bytes = await d.setHealthBand(username.value, payload);
+      await serverClient.submitOp(bytesToBase64(bytes));
+      await safeExecuteRemote(bytes);
+      status.set(`Resource pool band set to [${min}, ${max}].`, 'success');
+      bump();
+      return true;
+    } catch (err) {
+      status.set(`Band error: ${err instanceof Error ? err.message : String(err)}`, 'error');
+      console.error(err);
+      return false;
+    } finally {
+      submitting.value = false;
+    }
+  }
+
   async function setRctAlpha(raw: Record<string, number>, version: string) {
     const d = dao.value;
     if (!d || submitting.value) return;
@@ -920,7 +953,7 @@ export const useDaoStore = defineStore('dao', () => {
     startElection, castBallot, finalizeElection, castRunoffVote,
     submitContribution, verifyContribution, settleContribution, appealContribution, reassignVerifiers,
     declareOrientation, declareMentoring, acceptClaim,
-    auditRound, reckonRound, completeRound, setRctAlpha, setCalibrationVersion,
+    auditRound, reckonRound, completeRound, setRctAlpha, setCalibrationVersion, setHealthBand,
     removeMember,
     evidenceSummary,
     feedEvents,

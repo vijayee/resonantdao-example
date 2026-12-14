@@ -159,6 +159,20 @@ export function claimTieSteps(
       },
     ];
   }
+  if (dim === 13) {
+    // The REQUIRED learning step (slice #6p, C_13): the preserved-learning
+    // gate rides the claim flow's dynamic steps as a TEXT step — the shell's
+    // non-empty text validation blocks Next on an empty closure, mirroring
+    // the machine's submit gate (the "staged endings earn no credit" rule,
+    // jest S-13). The learning IS the claim's permanent record: the machine
+    // stamps the text into the claim's learning OR-set at submit.
+    return [
+      {
+        kind: 'text' as const, id: 'learning', title: 'What was learned — and preserved by ending?',
+        placeholder: 'The preserved learning (the machine keeps it forever)',
+      },
+    ];
+  }
   if (dim === 6) {
     // The co-builder pick (slice #6n): members minus self — the joint build's
     // ≠-filer gate, mirrored by the picker exactly.

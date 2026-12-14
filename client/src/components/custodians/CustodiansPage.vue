@@ -50,6 +50,17 @@
           <button id="set-alpha-btn" class="button button--secondary" type="button" :disabled="ds.submitting" @click="onSetAlpha">Set weights</button>
           <button id="set-calibration-btn" class="button button--secondary" type="button" :disabled="ds.submitting" @click="ds.setCalibrationVersion">Set calibration v1</button>
         </div>
+        <!-- The resource band (slice #6p, C_14): the custodian narrows or
+             opens the pool's healthy band — the set_health_band op's two
+             INTEGER inputs ride the same form (the machine validates 0 ≤ min
+             ≤ max; the pool level and the stall gateway read it at publish). -->
+        <div class="form-group band-row">
+          <input id="health-band-min" v-model="band.min" class="form-input" type="text" :placeholder="`health min (now ${currentBand.min})`" />
+          <input id="health-band-max" v-model="band.max" class="form-input" type="text" :placeholder="`health max (now ${currentBand.max})`" />
+        </div>
+        <div class="proposal-form__actions">
+          <button id="set-band-btn" class="button button--secondary" type="button" :disabled="ds.submitting" @click="onSetBand">Set band</button>
+        </div>
       </form>
       <p v-if="!ds.isCustodian" class="muted">Custodian-only controls.</p>
     </Panel>
@@ -96,6 +107,22 @@ import type { FlowAnswers, FlowDefinition } from '../../wizard/types';
 const ds = useDaoStore();
 const status = useStatusStore();
 const alpha = reactive({ c1: '', c2: '', version: '' });
+const band = reactive({ min: '', max: '' });
+
+// The band inputs' placeholders read the LIVE band (the [1,5] defaults until
+// a custodian narrows it — the pool level beside it is the /account panel's).
+const currentBand = computed(() => { void ds.tick; return ds.dao?.getHealthBand() ?? { min: 1, max: 5 }; });
+
+async function onSetBand() {
+  const min = parseInt(band.min, 10);
+  const max = parseInt(band.max, 10);
+  if (!Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max < 0 || min > max) {
+    status.set('The band needs integers with 0 ≤ min ≤ max.', 'error');
+    return;
+  }
+  const ok = await ds.setHealthBand(min, max);
+  if (ok) band.min = band.max = '';
+}
 
 async function onSetAlpha() {
   const raw: Record<string, number> = {};

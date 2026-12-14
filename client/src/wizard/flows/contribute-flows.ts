@@ -128,6 +128,7 @@ const DIM_DESCS: Record<number, string> = {
   12: 'a reframe that flips a real decision — the decision’s leader must move after you file',
   8: 'resolve a dispute between two members — both disputants must sign their acceptance, the reviewer sizes the severity, and the credit scales with it',
   6: 'build something with a co-author — their acceptance gates the settlement, and the credit splits evenly',
+  13: 'end something cleanly — the learning is preserved forever and releases resources',
 };
 
 export function dimensionOptions(): Array<{ value: string; label: string; desc: string }> {
@@ -257,7 +258,12 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
                   : dim === 6
                     // The co-builder (slice #6n): the joint build's tie.
                     ? { jointWith: (a.jointWith ?? '').trim() }
-                    : undefined;
+                    : dim === 13
+                      // The preserved learning (slice #6p): the REQUIRED
+                      // learning text — the shell's non-empty validation has
+                      // already passed it; the machine re-gates at submit.
+                      ? { learning: (a.learning ?? '').trim() }
+                      : undefined;
       const id = await ds.submitContribution((a.summary ?? '').trim(), dim, files?.['evidence'] ?? null, (a.evidence ?? '').trim(), named, ties);
       if (!id) throw new Error('The contribution did not record — check the message below the page.');
       onSubmitted(id);
@@ -274,7 +280,7 @@ export function contributeNewFlow(onSubmitted: (contributionId: string) => void)
 // emptiness is the absence rendering itself.
 function claimReviewLines(ds: ReturnType<typeof useDaoStore>, a: FlowAnswers): string[] {
   const dim = Number(a.dim);
-  if (dim !== 19 && dim !== 5 && dim !== 9 && dim !== 16 && dim !== 12 && dim !== 8 && dim !== 6) return [];
+  if (dim !== 19 && dim !== 5 && dim !== 9 && dim !== 16 && dim !== 12 && dim !== 8 && dim !== 6 && dim !== 13) return [];
   void ds.tick;
   const lines: string[] = [];
   if (a.recognized) lines.push(`Recognized: ${a.recognized}`);
@@ -306,6 +312,10 @@ function claimReviewLines(ds: ReturnType<typeof useDaoStore>, a: FlowAnswers): s
   if (dim === 6) {
     // The co-builder (slice #6n): the joint build's partner by name.
     lines.push(`Joint with: ${a.jointWith}`);
+  }
+  if (dim === 13) {
+    // The preserved learning (slice #6p): the closure's own record line.
+    lines.push(`Learning: ${a.learning}`);
   }
   return lines;
 }

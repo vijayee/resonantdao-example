@@ -24,6 +24,7 @@ import {
   ReckonRoundPayload,
   RemoveMemberPayload,
   SetCalibrationVersionPayload,
+  SetHealthBandPayload,
   SetRctAlphaPayload,
   StartElectionPayload,
   SettleContributionPayload,
@@ -48,6 +49,7 @@ import {
   makeReckonRoundHandler,
   makeRemoveMemberHandler,
   makeSetCalibrationVersionHandler,
+  makeSetHealthBandHandler,
   makeSetRctAlphaHandler,
   makeSettleContributionHandler,
   makeStartElectionHandler,
@@ -182,6 +184,9 @@ export class BrowserDao {
     this.node.setPolicy('reckon_round', POLICIES.reckon_round);
     this.node.setPolicy('complete_round', POLICIES.complete_round);
     this.node.setPolicy('set_rct_alpha', POLICIES.set_rct_alpha);
+    // The resource band (slice #6p, C_14): the pool's health band is a
+    // custodian setting — the pairing mirrors set_rct_alpha on both nodes.
+    this.node.setPolicy('set_health_band', POLICIES.set_health_band);
     this.node.setPolicy('set_calibration_version', POLICIES.set_calibration_version);
 
     this.node.registerHandlerJs('start_election', makeStartElectionHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
@@ -201,6 +206,7 @@ export class BrowserDao {
     this.node.registerHandlerJs('reckon_round', makeReckonRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('complete_round', makeCompleteRoundHandler(this.node, { getTimeMs: () => this.getNodeTimeMs() }));
     this.node.registerHandlerJs('set_rct_alpha', makeSetRctAlphaHandler(this.node));
+    this.node.registerHandlerJs('set_health_band', makeSetHealthBandHandler(this.node));
     this.node.registerHandlerJs('set_calibration_version', makeSetCalibrationVersionHandler(this.node));
     this.node.registerHandlerJs('sync_roles', () => 0);
 
@@ -311,6 +317,12 @@ export class BrowserDao {
 
   async setRctAlpha(userId: string, payload: SetRctAlphaPayload): Promise<Uint8Array> {
     return this.signAndSerialize('set_rct_alpha', userId, JSON.stringify(payload));
+  }
+
+  // The resource band (slice #6p, C_14): the custodian narrows or opens the
+  // pool's healthy band; the validation lives in the handler.
+  async setHealthBand(userId: string, payload: SetHealthBandPayload): Promise<Uint8Array> {
+    return this.signAndSerialize('set_health_band', userId, JSON.stringify(payload));
   }
 
   async setCalibrationVersion(userId: string, payload: SetCalibrationVersionPayload): Promise<Uint8Array> {
@@ -548,6 +560,26 @@ export class BrowserDao {
       by: op.signerId,
       ...payload,
     };
+    if (op.type === 'complete_round') {
+      // The resource receipt (slice #6p): the publish's pool/band/stall facts.
+      // The machine's own complete record carries them canonical-side (the
+      // handler writes them into the round's explanations OR-set); the
+      // browser cannot enumerate that OR-set, so these register reads run at
+      // mirror time (execute — live or replayed — has already applied the
+      // op) and ride the round text: the visible level, the band, and the
+      // stall gateway's tick/alarm.
+      const pool = fromRegisterUnits(this.node.getRegister(CONTRIB_NAMES.resourcePool()) || 0);
+      const min = this.node.getRegister(CALIBRATIONS.healthMin()) || 1;
+      const max = this.node.getRegister(CALIBRATIONS.healthMax()) || 5;
+      const stall = this.node.getRegister(CONTRIB_NAMES.healthStall()) || 0;
+      const inBand = pool >= min && pool <= max;
+      record.pool = pool;
+      record.band = { min, max };
+      record.stall = stall;
+      record.note = inBand
+        ? `pool ${pool} in band [${min}, ${max}]`
+        : `pool ${pool} OUT of band [${min}, ${max}] — stall ${stall}`;
+    }
     const list = this.roundRecords.get(target) ?? [];
     list.push(record);
     this.roundRecords.set(target, list);
@@ -813,6 +845,32 @@ export class BrowserDao {
 
   getRctBalance(username: string): number {
     return fromRegisterUnits(this.node.getRegister(RCT_NAMES.balance(username)) || 0);
+  }
+
+  // ---- The resource system (slice #6p, C_13/C_14) ----
+
+  // The pool level: the register accumulates PER-MILLE units (the release
+  // writes toRegisterUnits(match)); the getter returns the LOGICAL value —
+  // the same unit the band comparison in complete_round converts to.
+  getResourcePool(): number {
+    return fromRegisterUnits(this.node.getRegister(CONTRIB_NAMES.resourcePool()) || 0);
+  }
+
+  // The health band: the RAW logical integers the custodian's
+  // set_health_band op stamped, with the [1,5] defaults riding the || idiom
+  // (an unset register reads 0 — the same read ambiguity the complete_round
+  // branch documents about a custodian-set min of 0).
+  getHealthBand(): { min: number; max: number } {
+    return {
+      min: this.node.getRegister(CALIBRATIONS.healthMin()) || 1,
+      max: this.node.getRegister(CALIBRATIONS.healthMax()) || 5,
+    };
+  }
+
+  // The stall gateway's tick count (0 in-band, prev + 1 out-of-band, reset
+  // on the next in-band publish).
+  getHealthStall(): number {
+    return this.node.getRegister(CONTRIB_NAMES.healthStall()) || 0;
   }
 
   getContributionRound(contributionId: string): number {

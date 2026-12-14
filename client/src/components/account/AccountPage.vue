@@ -10,6 +10,11 @@
       <div class="balance-row">
         <span class="balance mono" id="account-res">🪙 {{ res ?? '—' }} $RES</span>
         <span class="balance mono" id="account-rct">{{ rct ?? '—' }} RCT</span>
+        <!-- The resource pool (slice #6p): the released resources alive in
+             the DAO — every verified closure releases into it, and the
+             custodian band + the stall gateway read it at publish (the
+             band's edges shown beside the level). -->
+        <span class="balance mono" id="account-pool">{{ pool ?? '—' }} pool (band [{{ band?.min }}, {{ band?.max }}])</span>
       </div>
       <p class="muted">$RES moves only through verified work. RCT is your aggregated weight in the settlement cycle's payouts.</p>
     </Panel>
@@ -48,6 +53,12 @@ const ds = useDaoStore();
 
 const res = computed(() => { void ds.tick; return ds.dao && ds.username ? ds.dao.getResBalance(ds.username) : undefined; });
 const rct = computed(() => { void ds.tick; return ds.dao && ds.username ? ds.dao.getRctBalance(ds.username) : undefined; });
+// The resource system's reads (slice #6p): the pool level (the register's
+// LOGICAL value — per-mille accumulated since the release writes
+// toRegisterUnits(match)) and the custodian band ([1,5] until a
+// set_health_band op narrows it).
+const pool = computed(() => { void ds.tick; return ds.dao ? ds.dao.getResourcePool() : undefined; });
+const band = computed(() => { void ds.tick; return ds.dao ? ds.dao.getHealthBand() : undefined; });
 
 const visibleTallies = computed(() => {
   void ds.tick;
