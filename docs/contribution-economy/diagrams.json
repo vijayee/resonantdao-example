@@ -631,6 +631,7 @@
       "file": "bpmn/c13-death.bpmn",
       "title": "C_13 Death — Ending",
       "badge": "specified",
+      "live": true,
       "description": "Rewards clean endings: learning preserved and resources released. Endings staged for appearance earn no credit.",
       "whoActs": [
         "A person checks the learning was preserved",
@@ -665,6 +666,7 @@
       "file": "bpmn/c14-temperance.bpmn",
       "title": "C_14 Temperance — Health in Range",
       "badge": "proposed",
+      "live": true,
       "description": "Rewards keeping a health measure in a healthy range, with stall detection to catch quiet stops.",
       "whoActs": [
         "A person fixes the stall"
