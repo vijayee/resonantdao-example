@@ -552,6 +552,88 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   console.log(`ROUND STAGE: ${afterStage.toLowerCase()}`);
 }
 
+// Drive /contribute/new's wizard for a C_13 CLOSURE claim (slice #6p): dim
+// choice → the REQUIRED learning text step (the preserved-learning gate —
+// its textarea is `.wizard-field--learning`, element-scoped so the summary's
+// textarea never collides) → verifier pick → summary → evidence → review.
+// `learning` must be the non-empty text (an empty drive never passes Next —
+// the negative leg drives that directly against the step instead).
+async function submitClosureClaim(submitter, verifierName, summary, learning) {
+  await nav(submitter.page, '/contribute');
+  await submitter.page.click('#new-contribution-btn');
+  const flow = submitter.page.locator('.wizard-flow[data-flow-id="contribute-new"]');
+  await flow.waitFor({ state: 'visible', timeout: 10000 });
+  await flow.locator('.wizard-option[value="13"]').check();
+  await flow.locator('.wizard-next').click();
+  const learningField = flow.locator('.wizard-field--learning');
+  await learningField.waitFor({ state: 'visible', timeout: 10000 });
+  await learningField.fill(learning);
+  await flow.locator('.wizard-next').click();
+  await flow.locator('.wizard-member--verifiers').first().waitFor({ state: 'visible', timeout: 10000 });
+  await flow.locator(`.wizard-member--verifiers[value="${verifierName}"]`).check();
+  await flow.locator('.wizard-next').click();
+  await flow.locator('.wizard-field--summary').fill(summary);
+  await flow.locator('.wizard-next').click();
+  await flow.locator('.wizard-evidence-pointer').fill('https://example.com/evidence/closure');
+  await flow.locator('.wizard-next').click();
+  await flow.locator('.wizard-submit').waitFor({ state: 'visible', timeout: 10000 });
+  const review = (await flow.locator('#wizard-review').textContent()) ?? '';
+  if (!review.includes(`Learning: ${learning}`)) {
+    throw new Error(`Closure review missing the learning line: ${review}`);
+  }
+  await flow.locator('.wizard-submit').click();
+  await submitter.page.waitForURL(/\/contribute\/[0-9a-f-]{36}$/, { timeout: 30000 });
+  const id = submitter.page.url().split('/contribute/')[1];
+  console.log('Submitted closure claim:', summary, id);
+  return id;
+}
+
+// The verify → settle half of a closure cycle (the submission already left
+// the submitter on the lifecycle page). The verify turn carries NO sizing
+// step and NO tie picks (the closure is a plain single-verify walk), and the
+// settle round-trip proves the verify landed (the established mechanic).
+async function closeSubmissionCycle(submitter, verifier, summary, verifyReason, settleNote) {
+  const settleFlow = submitter.page.locator('.wizard-flow[data-flow-id="settle"]');
+  let checked = false;
+  for (let attempt = 0; !checked && attempt < 15; attempt++) {
+    await runContributionFlow(verifier, summary, 'verify', { choiceValue: 'yes', textValue: verifyReason });
+    checked = await settleFlow
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!checked) await verifier.page.waitForTimeout(1000);
+  }
+  if (!checked) {
+    const statusBar = await verifier.page.locator('#status').textContent();
+    throw new Error(`The closure's verify never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  let settled = false;
+  for (let attempt = 0; !settled && attempt < 15; attempt++) {
+    await completeFlow(submitter.page, 'settle', { textValue: settleNote });
+    settled = await submitter.page
+      .locator('.lc-pill--accepted')
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    if (!settled) await submitter.page.waitForTimeout(1000);
+  }
+  if (!settled) {
+    const statusBar = await submitter.page.locator('#status').textContent();
+    throw new Error(`The closure's pill never flipped to accepted. Status bar: ${statusBar || '(empty)'}`);
+  }
+  console.log('CONTRIBUTION STATUS PILL: accepted (closure)');
+}
+
+// The resource pool line on /account (the global pool + the custodian band +
+// the stall tick when > 0) — read EXACT after a settle/verify round-trip.
+async function poolLine(user) {
+  await nav(user.page, '/account');
+  await user.page.locator('#account-pool').waitFor({ state: 'visible', timeout: 10000 });
+  for (let attempt = 0; ; attempt++) {
+    const text = ((await user.page.locator('#account-pool').textContent()) ?? '').trim();
+    if (attempt >= 15 || /pool \(band/.test(text)) return text;
+    await user.page.waitForTimeout(1000);
+  }
+}
+
 (async () => {
   let alice = null;
   let bob = null;
@@ -569,6 +651,9 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   let nora = null;
   let omar = null;
   let quinn = null;
+  let rose = null;
+  let sam = null;
+  let ted = null;
   try {
   const aliceName = 'alice_e2e_' + Math.floor(Math.random() * 10000);
   const bobName = 'bob_e2e_' + Math.floor(Math.random() * 10000);
@@ -2951,6 +3036,183 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
   }
   console.log('JOINT-BUILD ARC: co-author signed, split split evenly');
 
+  // --- C_13/C_14 resource arc (slice #6p — THE FINAL DIMENSION SLICE) ---
+  // Three FRESH members for fresh pairs (rose, sam, ted — none has checked or
+  // been checked by anyone): the closure claims release their match into the
+  // RESOURCE POOL (surfaced on /account as `N pool (band [min, max])`), the
+  // in-band publish pays the C_14 HOLDING credit to every closers' filer, the
+  // custodian narrows the band via the Weights panel, and the NEXT publish
+  // runs OUT of band: no holding credit and the STALL gateway ticks (surfaced
+  // as the `, stall n` tail on the pool line).
+  //
+  // Note the stall's history is honest here: the earlier spine publishes
+  // (rounds 1 and 2) ran against a pool of 0 — OUT of the [1,5] defaults —
+  // so the gateway had ticked to 2 before this arc; the in-band publish
+  // below RESETS it to 0, and the out-of-band one ticks it back to 1 (the
+  // alarm the design leaves to the humans).
+  console.log('Resources: three fresh members; the closures release into the pool');
+  // GROUND-TRUTH NOTE: the stall-bearing pool pins below read ALICE's page —
+  // her replica carries the machine's own full op history (she authored every
+  // op live). A FRESH replica's boot replay skips certain historical ops
+  // (pre-existing handler gates: the expired vote, the C_9 discovery chain's
+  // replay — pre-dating slice #6p), so its pre-arc stall count lags; the
+  // later live publishes re-converge every replica (each validates the
+  // publish's entries against its own round register — the aggregation's
+  // self-healing read).
+  const roseName = 'rose_e2e_' + Math.floor(Math.random() * 10000);
+  const samName = 'sam_e2e_' + Math.floor(Math.random() * 10000);
+  const tedName = 'ted_e2e_' + Math.floor(Math.random() * 10000);
+  rose = await runUser(roseName);
+  console.log('Fresh page registered:', roseName);
+  sam = await runUser(samName);
+  console.log('Fresh page registered:', samName);
+  ted = await runUser(tedName);
+  console.log('Fresh page registered:', tedName);
+
+  // THE FIRST CLOSURE: rose ends something cleanly; sam carries the gate.
+  // The release rides the verify: pool += 1.
+  const closure1Summary = 'Closure e2e demo I ' + Math.floor(Math.random() * 10000);
+  await submitClosureClaim(rose, samName, closure1Summary, 'the preserved learning: what ending taught us');
+  await closeSubmissionCycle(rose, sam, closure1Summary, 'the closure is clean and its learning preserved', 'accepting the verified closure');
+  let poolRead = await poolLine(alice);
+  console.log('RESOURCE POOL:', poolRead);
+  // Every earlier spine publish ran against pool 0 — OUT of the [1,5]
+  // defaults — so the gateway sits at stall 2 here; the release itself is
+  // the pool's first movement.
+  if (poolRead !== '1 pool (band [1, 5], stall 2)') {
+    throw new Error(`After the first release the pool line should read '1 pool (band [1, 5], stall 2)', got '${poolRead}'`);
+  }
+
+  // THE NEGATIVE LEG (the preserved-learning gate's UI side): ted starts a
+  // closure claim, reaches the REQUIRED learning step, and leaves it EMPTY —
+  // the shell's text-step validation disables Next (an empty closure is
+  // machine-rejected, staged endings earn no credit; jest R-B's machine
+  // leg). The flow stays on the step; cancelling backs out cleanly.
+  console.log('The empty closure: the learning step blocks an empty drive');
+  await nav(ted.page, '/contribute');
+  await ted.page.click('#new-contribution-btn');
+  const emptyFlow = ted.page.locator('.wizard-flow[data-flow-id="contribute-new"]');
+  await emptyFlow.waitFor({ state: 'visible', timeout: 10000 });
+  await emptyFlow.locator('.wizard-option[value="13"]').check();
+  await emptyFlow.locator('.wizard-next').click();
+  await emptyFlow.locator('.wizard-field--learning').waitFor({ state: 'visible', timeout: 10000 });
+  const nextDisabled = await emptyFlow.locator('.wizard-next').isDisabled();
+  if (!nextDisabled) {
+    throw new Error(`The empty learning step did NOT disable Next — the preserved-learning gate never landed`);
+  }
+  await emptyFlow.locator('.wizard-flow__cancel').click();
+  console.log('LEARNING GATE: the empty closure never passes the flow');
+
+  // THE SECOND CLOSURE: sam ends something else; ted carries the gate. Pool 2.
+  const closure2Summary = 'Closure e2e demo II ' + Math.floor(Math.random() * 10000);
+  await submitClosureClaim(sam, tedName, closure2Summary, 'what the second ending preserved');
+  await closeSubmissionCycle(sam, ted, closure2Summary, 'the second closure checks out', 'accepting the second closure');
+  poolRead = await poolLine(alice);
+  console.log('RESOURCE POOL:', poolRead);
+  if (poolRead !== '2 pool (band [1, 5], stall 2)') {
+    throw new Error(`After the second release the pool line should read '2 pool (band [1, 5], stall 2)', got '${poolRead}'`);
+  }
+
+  // THE IN-BAND PUBLISH: alice drives round 3's spine; the pool (2) sits in
+  // the default band, so BOTH closers earn the C_14 holding chip (match 1 ×
+  // the unset alpha default 1, EXACT — element-scoped, the established
+  // standard), and the in-band publish RESETS the stall gateway to 0.
+  console.log('Publishing round 3 in-band: the holding credit pays the closers');
+  await runRoundSpineStep(alice, 'audit', 'phase-6p e2e audit note: fair against v1', 'fair', 'Audited');
+  await runRoundSpineStep(alice, 'reckon', 'phase-6p e2e reckon note: records settled', null, 'Reckoned');
+  await runRoundSpineStep(alice, 'publish', null, null, 'Open');
+  const c14RoseChip = rose.page.locator('#dim-tallies .tally:has-text("C_14")');
+  const c14SamChip = sam.page.locator('#dim-tallies .tally:has-text("C_14")');
+  // The chips are /account-mounted (route-scoped in the SPA): walk the
+  // closers back to their accounts before polling (the established mechanic).
+  await nav(rose.page, '/account');
+  await nav(sam.page, '/account');
+  let c14ChipsSeen = false;
+  for (let attempt = 0; !c14ChipsSeen && attempt < 15; attempt++) {
+    c14ChipsSeen = (await c14RoseChip.count()) > 0 && (await c14SamChip.count()) > 0;
+    if (!c14ChipsSeen) await rose.page.waitForTimeout(1000);
+  }
+  if (!c14ChipsSeen) throw new Error(`The closers' C_14 holding chips missing from #dim-tallies after the in-band publish`);
+  await nav(rose.page, '/account');
+  await nav(sam.page, '/account');
+  const roseC14 = (await c14RoseChip.textContent()).trim();
+  const samC14 = (await c14SamChip.textContent()).trim();
+  console.log('HOLDING CREDITS:', roseC14, '|', samC14);
+  if (roseC14 !== 'C_14 Balancing — 1' || samC14 !== 'C_14 Balancing — 1') {
+    throw new Error(`The in-band publish should read 'C_14 Balancing — 1' on BOTH closers (match 1 x alpha 1), got rose '${roseC14}' / sam '${samC14}'`);
+  }
+  poolRead = await poolLine(rose);
+  console.log('RESOURCE POOL:', poolRead);
+  if (poolRead !== '2 pool (band [1, 5])') {
+    throw new Error(`After the in-band publish the pool line should lose the stall tail (the gateway reset), got '${poolRead}'`);
+  }
+
+  // THE BAND: alice (the seated custodian — she won both election cycles)
+  // narrows the band to [3, 5] through the Weights panel's two inputs.
+  console.log('The band: alice narrows the pool band to [3, 5]');
+  await nav(alice.page, '/custodians');
+  await alice.page.locator('#health-band-min').fill('3');
+  await alice.page.locator('#health-band-max').fill('5');
+  await alice.page.click('#set-band-btn');
+  let bandSet = false;
+  for (let attempt = 0; !bandSet && attempt < 15; attempt++) {
+    bandSet = (await alice.page.locator('#status').textContent()).includes('Resource pool band set to [3, 5].');
+    if (!bandSet) await alice.page.waitForTimeout(1000);
+  }
+  if (!bandSet) {
+    const statusBar = await alice.page.locator('#status').textContent();
+    throw new Error(`The band set never recorded. Status bar: ${statusBar || '(empty)'}`);
+  }
+  poolRead = await poolLine(alice);
+  console.log('RESOURCE POOL:', poolRead);
+  if (poolRead !== '2 pool (band [3, 5])') {
+    throw new Error(`After the band set the pool line should read '2 pool (band [3, 5])', got '${poolRead}'`);
+  }
+
+  // THE OUT-OF-BAND PUBLISH: ted's plain Recording claim (a round-4 entry
+  // that is NOT a closure — the pool would otherwise release into the band
+  // the publish reads) keeps the aggregation non-empty; alice publishes
+  // round 4 against pool 2 < min 3: OUT of band — no holding credit (the
+  // C_13 chips hold exactly where the in-band publish put them) and the
+  // STALL ticks back to 1 (the `, stall 1` tail, the visible gateway).
+  console.log('Publishing round 4 out-of-band: no holding credit, the stall ticks');
+  await runWizardCycle(ted, rose, '2', 'Recorded round-4 e2e demo ' + Math.floor(Math.random() * 10000), 'the round-four record checks out', 'accepting the round-four record');
+  // ted's record releases nothing (dims 2 — the release rides dims-13
+  // closures only), so the pool still sits at 2 BELOW the new minimum; the
+  // gateway is still at 0 (the arc's in-band publish reset it).
+  poolRead = await poolLine(ted);
+  console.log('RESOURCE POOL:', poolRead);
+  if (poolRead !== '2 pool (band [3, 5])') {
+    throw new Error(`Before the round-4 publish the pool line should read '2 pool (band [3, 5])' (stall 0 since the in-band reset), got '${poolRead}'`);
+  }
+  await runRoundSpineStep(alice, 'audit', 'phase-6p e2e round-4 audit note: fair against v1', 'fair', 'Audited');
+  await runRoundSpineStep(alice, 'reckon', 'phase-6p e2e round-4 reckon note: records settled', null, 'Reckoned');
+  await runRoundSpineStep(alice, 'publish', null, null, 'Open');
+  poolRead = await poolLine(alice);
+  console.log('RESOURCE POOL:', poolRead);
+  if (poolRead !== '2 pool (band [3, 5], stall 1)') {
+    throw new Error(`After the out-of-band publish the pool line should read '2 pool (band [3, 5], stall 1)' (the gateway tick), got '${poolRead}'`);
+  }
+  // THE NO-CREDIT LEG: ted (no C_13 dims) carries NO C_14 chip at all, and
+  // the closers' chips HOLD at exactly 1 (element-scoped reads).
+  await nav(ted.page, '/account');
+  await ted.page.locator('#dim-tallies').waitFor({ state: 'visible', timeout: 10000 });
+  let tedC14Count = -1;
+  for (let attempt = 0; attempt < 10; attempt++) {
+    tedC14Count = await ted.page.locator('#dim-tallies .tally:has-text("C_14")').count();
+    if (tedC14Count === 0) break;
+    await ted.page.waitForTimeout(1000);
+  }
+  if (tedC14Count !== 0) {
+    throw new Error(`ted's round-4 record earned a C_14 chip OUT of band — the holding credit never gated`);
+  }
+  await nav(rose.page, '/account');
+  const roseC14Held = (await c14RoseChip.textContent()).trim();
+  if (roseC14Held !== 'C_14 Balancing — 1') {
+    throw new Error(`rose's C_14 chip must HOLD at 'C_14 Balancing — 1' after the out-of-band publish, got '${roseC14Held}'`);
+  }
+  console.log('OUT-OF-BAND: no holding credit, the gateway ticks — the resource arc closes the BOARD');
+
   console.log('Smoke test passed');
   } catch (err) {
     // Dump per-page diagnostics so failures stay legible: the status bar
@@ -2958,7 +3220,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     // route-scoped in the SPA, so each read gets a short timeout — a page
     // sitting on a route without that node just reports its route instead of
     // stalling the dump for 30s.
-    for (const [name, u] of [['alice', alice], ['bob', bob], ['carol', carol], ['dave', dave], ['eve', eve], ['frank', frank], ['gina', gina], ['harry', harry], ['iris', iris], ['june', june], ['karl', karl], ['lena', lena], ['milo', milo], ['nora', nora], ['omar', omar], ['quinn', quinn]]) {
+    for (const [name, u] of [['alice', alice], ['bob', bob], ['carol', carol], ['dave', dave], ['eve', eve], ['frank', frank], ['gina', gina], ['harry', harry], ['iris', iris], ['june', june], ['karl', karl], ['lena', lena], ['milo', milo], ['nora', nora], ['omar', omar], ['quinn', quinn], ['rose', rose], ['sam', sam], ['ted', ted]]) {
       if (!u?.page) continue;
       try {
         console.log(`[${name} status]`, await u.page.locator('#status').textContent({ timeout: 2000 }));
@@ -2971,7 +3233,7 @@ async function runRoundSpineStep(actor, flowId, note, choiceValue = null, afterS
     }
     throw err;
   } finally {
-    for (const u of [alice, bob, carol, dave, eve, frank, gina, harry, iris, june, karl, lena, milo, nora, omar, quinn]) {
+    for (const u of [alice, bob, carol, dave, eve, frank, gina, harry, iris, june, karl, lena, milo, nora, omar, quinn, rose, sam, ted]) {
       if (u) { try { await u.browser.close(); } catch (err) { /* already closed */ } }
     }
   }

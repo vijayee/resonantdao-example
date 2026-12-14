@@ -14,7 +14,7 @@
              the DAO — every verified closure releases into it, and the
              custodian band + the stall gateway read it at publish (the
              band's edges shown beside the level). -->
-        <span class="balance mono" id="account-pool">{{ pool ?? '—' }} pool (band [{{ band?.min }}, {{ band?.max }}])</span>
+        <span class="balance mono" id="account-pool">{{ pool ?? '—' }} pool (band [{{ band?.min }}, {{ band?.max }}]{{ stall ? `, stall ${stall}` : '' }})</span>
       </div>
       <p class="muted">$RES moves only through verified work. RCT is your aggregated weight in the settlement cycle's payouts.</p>
     </Panel>
@@ -59,6 +59,7 @@ const rct = computed(() => { void ds.tick; return ds.dao && ds.username ? ds.dao
 // set_health_band op narrows it).
 const pool = computed(() => { void ds.tick; return ds.dao ? ds.dao.getResourcePool() : undefined; });
 const band = computed(() => { void ds.tick; return ds.dao ? ds.dao.getHealthBand() : undefined; });
+const stall = computed(() => { void ds.tick; return ds.dao ? ds.dao.getHealthStall() : 0; });
 
 const visibleTallies = computed(() => {
   void ds.tick;
